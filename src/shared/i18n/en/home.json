@@ -1,0 +1,45 @@
+{
+  "pegRunning": {
+    "one": "{project}: {n} session running",
+    "other": "{project}: {n} sessions running"
+  },
+  "pegIdle": "{project}: nothing running",
+  "pegHint": "Click to filter, double-click to open",
+  "only": "Only {project}.",
+  "showAll": "Show all",
+
+  "lost": "Open before the restart",
+  "lostSeen": "Last seen {when}.",
+  "lostCut": {
+    "one": "One session was interrupted while it was working. It is at the top.",
+    "other": "{n} sessions were interrupted while they were working. They are at the top."
+  },
+  "lostQuiet": "None of them was working at the time.",
+  "lostHow": "Open one and send a message, and it carries on.",
+  "lostDismiss": "Dismiss this note",
+  "damaged": "Damaged file",
+  "unsaved": "Not saved",
+  "working": "Working now",
+  "rest": "Everything else",
+  "all": "All sessions",
+
+  "intro": "Your sessions are already here",
+  "introFound": {
+    "one": "Found {sessions} in {n} project.",
+    "other": "Found {sessions} in {n} projects."
+  },
+  "introHow": "One click shows the history straight away, without starting Claude. The session only wakes when you send a message.",
+  "introJump": "jumps to any session, even by something you once wrote",
+  "introDrag": "Drag",
+  "introDragText": "something from the list to an edge to open it alongside, or onto an agent to put it into its input",
+  "introKeys": "shows all keyboard shortcuts",
+  "introOpen": {
+    "one": "Look at {n} open terminal",
+    "other": "Look at {n} open terminals"
+  },
+  "introOpenMem": {
+    "one": "Look at {n} open terminal using {mem}",
+    "other": "Look at {n} open terminals using {mem}"
+  },
+  "introDone": "Got it"
+}

@@ -1,0 +1,92 @@
+// Fotografiert die Oberfläche mit erfundenen Daten im Browser (dist/ui muss gebaut sein). Aufruf: node test/vorschau.mjs <Zielordner> [Name …] [theme=nacht] [lang=en] [w=1100 h=700] [forced=1 für Windows-Kontrastfarben]
+import { chromium } from 'playwright-core';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.map': 'application/json' };
+export function serve(dir = path.resolve(process.env.UI ?? path.join(import.meta.dirname, '../dist/ui'))) {
+  return new Promise((ok) => {
+    const s = http.createServer((q, a) => {
+      const u = new URL(q.url, 'http://x');
+      // Für Prüfer, die nur eine Adresse bekommen: /ansicht/<Name>/ öffnet die Ansicht von selbst
+      const v = /^\/ansicht\/(\w+)\/(.*)$/.exec(u.pathname);
+      if (v && !v[2]) { a.writeHead(200, { 'content-type': TYPES['.html'] }); a.end(fs.readFileSync(path.join(dir, 'index.html'), 'utf8').replace('<head>', '<head><script src="lage.js"></script>').replace('</body>', '<script src="ansicht.js"></script></body>')); return; }
+      if (v && v[2] === 'lage.js') { a.writeHead(200, { 'content-type': 'text/javascript' }); a.end(SCENE[v[1]] ? `history.replaceState(null,'','?${SCENE[v[1]]}')` : ''); return; } // vor der App, denn die erfundenen Daten entstehen beim Laden
+      if (v && v[2] === 'ansicht.js') { a.writeHead(200, { 'content-type': 'text/javascript' }); a.end(`const t=setInterval(()=>{if(!window.__werkbank?.dock()?.panels.length)return;clearInterval(t);window.__werkbank.setUi({introDone:${v[1] !== 'start'}});for(const [f,...a] of ${JSON.stringify(VIEWS[v[1]])})window.__werkbank[f](...a);${v[1] === 'finden' ? `(${search})(${JSON.stringify(SEARCH)}[document.documentElement.lang.slice(0,2)])` : ''}},30)`); return; }
+      if (v) u.pathname = '/' + v[2];
+      const f = path.join(dir, decodeURIComponent(u.pathname).replace(/\/$/, '/index.html'));
+      if (!f.startsWith(dir) || !fs.existsSync(f)) { a.writeHead(404); a.end(); return; }
+      a.writeHead(200, { 'content-type': TYPES[path.extname(f)] ?? 'application/octet-stream' }); fs.createReadStream(f).pipe(a);
+    }).listen(0, '127.0.0.1', () => ok({ url: `http://127.0.0.1:${s.address().port}/`, close: () => s.close() }));
+  });
+}
+const FERN = '@bbbbbbbbbb~c:\\projects\\fuhrpark', FILM = '@nnnnnnnnnn~c:\\projects\\filmarchiv', WEIN = '@aaaaaaaaaa~c:\\projects\\weinkeller';
+const SL = 'c:\\projects\\seilbahn-leitstand', baum = ['setUi', { open: { [SL]: true, [SL + '/assets']: true, [SL + '/sitebin']: true } }];
+/** Tippt ins Suchfeld, sobald der Verlauf da ist. Läuft in der Seite. Ohne Suchwort bliebe die Blätterposition Zufall: Sie hinge daran, wie schnell der Verlauf lädt */
+const SEARCH = { de: 'meldung', en: 'alarm' }, search = (word) => { const t = setInterval(() => {
+  const f = document.querySelector('.find input'); if (!f || !document.querySelector('.reader .turn')) return;
+  clearInterval(t); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(f, word); f.dispatchEvent(new Event('input', { bubbles: true }));
+}, 30); };
+/** Jede Ansicht der App: Aufrufe an die Oberfläche oder eine Funktion mit echter Bedienung. */
+export const VIEWS = {
+  tafel: [], start: [], neustart: [], terminal: [baum, ['openSession', 'demo-1']], lesen: [baum, ['openSession', 'demo-4']], extern: [['openSession', 'demo-3']],
+  geteilt: [baum, ['openSession', 'demo-1'], ['openSession', 'demo-4', { side: true }]],
+  agents: [['openProject', SL, 'agents']], assets: [['openProject', SL, 'assets']], apps: [['openProject', SL, 'apps']], sitebin: [['openProject', SL, 'sitebin']], links: [['openProject', SL, 'links']], kontakte: [['openProject', SL, 'contacts']], meetings: [['openProject', SL, 'meetings']],
+  leer: [['openProject', 'c:\\projects\\hausbuch', 'assets']], meeting: [['openMeeting', 'm1']], rekorder: [['openRecorder', SL]],
+  aufnahme: async (p) => { await run(p, [['openRecorder', SL]]); await p.locator('.recorder .btn.main').click(); },
+  browser: [['openUrl', SL, 'https://leitstand-muster.example.org/', 'Leitstand Klickmuster', { siteId: 'w1' }]],
+  quer: async (p) => { await run(p, VIEWS.browser); await p.locator('.browser .seg button').nth(2).click(); await p.locator('.browser .rotate').click(); },
+  tabletQuer: async (p) => { await run(p, VIEWS.browser); await p.locator('.browser .seg button').nth(1).click(); await p.locator('.browser .rotate').click(); },
+  sprung: async (p) => { await p.keyboard.press('Control+Space'); await p.waitForTimeout(400); },
+  suche: async (p) => { await p.keyboard.press('Control+Space'); await p.keyboard.type('stütze'); await p.waitForTimeout(500); },
+  wecken: [baum, ['openSession', 'demo-4'], ['setUi', { starting: { 'demo-4': true }, pending: { 'demo-4': 'Weiter mit der Störungsliste, bitte nach Stütze sortieren.' } }]],
+  finden: [['openSession', 'demo-4'], ['setUi', { find: { panel: 's:demo-4', n: 1 } }]], tasten: [['showDialog', { kind: 'keys' }]],
+  rueckgaengig: async (p) => { await run(p, [['openProject', SL, 'contacts']]); await p.locator('.people .icon-btn').first().click(); await p.locator('.menu .danger').click(); },
+  neu: [['showDialog', { kind: 'newAgent', projectId: SL }]], aufraeumen: [['showDialog', { kind: 'tidy' }]], einstellungen: [['showDialog', { kind: 'settings' }]], projekt: [['showDialog', { kind: 'project', projectId: SL }]],
+  geben: [['showDialog', { kind: 'give', projectId: SL, text: 'x', what: 'Störcodes.csv' }]], kontakt: [['showDialog', { kind: 'contact', projectId: SL }]], holen: [['showDialog', { kind: 'takeOver', sessionId: 'demo-3' }]],
+  verbindungenLeer: [['openRemote']], gegenstellen: [['openRemote']], zustaende: [['openRemote']], link: [['openRemote']], linkKurz: [['openRemote']], ziffern: [['openRemote']], handy: [['openRemote']],
+  einladen: async (p) => { await run(p, [['openRemote']]); await p.locator('.conn .page-head .btn.main').click(); for (const i of [0, 3, 6]) await p.locator('.picker label').nth(i).click(); await p.locator('.choice').last().click(); },
+  beitreten: async (p) => { await run(p, [['showDialog', { kind: 'join', link: 'https://werkbank-proxy.ittrail.cloud/koppeln#' + 'AX'.repeat(54) }]]); await p.locator('.dialog .choice').first().click(); },
+  ziffernGast: [['showDialog', { kind: 'join' }]], warten: [['showDialog', { kind: 'join' }]],
+  freigabe: async (p) => { await run(p, [['openRemote']]); await p.locator('.side-foot .btn').nth(1).click(); await p.locator('.picker input').first().focus(); },
+  trennen: async (p) => { await run(p, [['openRemote']]); await p.locator('.peer .cut').first().click(); },
+  handyTrennen: async (p) => { await run(p, [['openRemote']]); await p.locator('.peer .cut').first().click(); },
+  // Projekte auf anderen PCs: nur ansehen, gerade weg, dort arbeiten
+  nurAnsehen: async (p) => { await run(p, [['setUi', { open: { [FILM]: true, [FILM + '/assets']: true, [FILM + '/links']: true } }], ['openProject', FILM, 'assets']]); await sitzung(p, FILM, 0); },
+  offline: async (p) => { await run(p, [['setUi', { open: { [WEIN]: true } }], ['openProject', WEIN, 'assets']]); await sitzung(p, WEIN, 0); },
+  fern: async (p) => { await run(p, [['setUi', { open: { [FERN]: true } }], ['openProject', FERN, 'agents']]); await sitzung(p, FERN, 1); },
+  // Der Tab eines Projekts, das der andere PC nicht mehr zeigt
+  entzogen: [['openProject', '@bbbbbbbbbb~c:\\projects\\entzogen', 'agents']],
+  // Dasselbe auf einem Dienst unter Linux: Dort gibt es keine PowerShell
+  fernServer: [['openProject', FERN, 'agents']],
+  menueServer: async (p) => { await run(p, VIEWS.fernServer); await p.locator('.page-head .icon-btn').last().click(); },
+  fernShell: async (p) => { await run(p, VIEWS.fernServer); await p.locator('.page-head .btn').nth(1).click(); await p.waitForFunction(() => window.__werkbank.dock().activePanel?.title === 'zsh', null, { timeout: 5000 }); },
+  neuFern: async (p) => { await run(p, [['showDialog', { kind: 'newAgent', projectId: FERN }]]); await p.waitForTimeout(150); await p.locator('.dialog .folders .btn').click(); },
+  neuVerboten: [['showDialog', { kind: 'newAgent', projectId: FILM }]], bearbeitenFern: [['showDialog', { kind: 'project', projectId: FERN }]], farbeFern: [['showDialog', { kind: 'project', projectId: FILM }]],
+  gebenFern: async (p) => { await run(p, [['showDialog', { kind: 'give', projectId: SL, text: '', what: 'Störcodes.csv', asset: 'd7' }]]); await p.locator('.pick-list ul').nth(1).locator('button').nth(1).click(); },
+  menue: async (p) => { await p.locator('.project .main').first().click({ button: 'right' }); },
+};
+/** Lage der erfundenen Gegenstellen je Ansicht, siehe demo.ts */
+const SCENE = { verbindungenLeer: 'remote=leer', link: 'remote=link', linkKurz: 'remote=linkKurz', handy: 'remote=handy', handyTrennen: 'remote=handy', fernServer: 'remote=server', menueServer: 'remote=server', fernShell: 'remote=server', ziffern: 'remote=ziffern', ziffernGast: 'remote=gast', warten: 'remote=warten', zustaende: 'remote=zustaende', freigabe: 'viele', neustart: 'neustart' };
+/** Öffnet die n-te Sitzung eines Projekts daneben */
+const sitzung = (page, projectId, n) => page.evaluate(([id, i]) => { const w = window.__werkbank; w.openSession(w.state().sessions.filter((s) => s.projectId === id)[i].id, { side: true }); }, [projectId, n]);
+const run = (page, steps) => page.evaluate((l) => { for (const [f, ...a] of l) window.__werkbank[f](...a); }, steps);
+export async function openView(browser, url, name, { width = 1440, height = 900, theme = 'tag', reduce = false, lang = 'de', forced = false } = {}) {
+  const context = await browser.newContext({ locale: lang === 'en' ? 'en-GB' : 'de-AT', viewport: { width, height }, reducedMotion: reduce ? 'reduce' : 'no-preference', forcedColors: forced ? 'active' : 'none' }), page = await context.newPage();
+  if (name !== 'start') await page.addInitScript(() => localStorage.setItem('werkbank-ui', JSON.stringify({ introDone: true, ...JSON.parse(localStorage.getItem('werkbank-ui') ?? '{}') })));
+  const errors = []; page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto(`${url}?theme=${theme}${lang === 'de' ? '' : `&lang=${lang}`}${SCENE[name] ? '&' + SCENE[name] : ''}`); await page.waitForSelector('.dv-tab'); const v = VIEWS[name]; if (typeof v === 'function') await v(page); else await run(page, v); if (name === 'finden') { await page.evaluate(search, SEARCH[lang]); await page.waitForFunction(() => /\d/.test(document.querySelector('.find-count')?.textContent ?? '')); }
+  await page.waitForTimeout(450);
+  return { page, errors };
+}
+/** Das installierte Chrome; wo es keines gibt, etwa auf dem Mac, das Chromium von Playwright (npx playwright-core install chromium) */
+export const launch = () => chromium.launch({ channel: 'chrome', headless: true }).catch((e) => { if (!fs.existsSync(chromium.executablePath())) throw e; return chromium.launch(); });
+
+if (process.argv[1] === import.meta.filename) {
+  const [out, ...rest] = process.argv.slice(2), opt = Object.fromEntries(rest.filter((r) => r.includes('=')).map((r) => r.split('='))), names = rest.filter((r) => !r.includes('='));
+  fs.mkdirSync(out, { recursive: true });
+  const s = await serve(), b = await launch(), theme = opt.theme ?? 'tag', width = Number(opt.w ?? 1440), height = Number(opt.h ?? 900), lang = opt.lang ?? 'de', forced = !!opt.forced;
+  for (const n of names.length ? names : Object.keys(VIEWS)) { const { page, errors } = await openView(b, s.url, n, { theme, width, height, lang, forced }); await page.screenshot({ path: path.join(out, `${n}-${forced ? 'kontrast' : theme}-${width}${lang === 'de' ? '' : '-' + lang}.png`) }); if (errors.length) console.log(n, errors.slice(0, 4)); await page.close(); }
+  await b.close(); s.close();
+}

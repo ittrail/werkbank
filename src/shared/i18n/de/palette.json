@@ -1,0 +1,12 @@
+{
+  "title": "Springe zu",
+  "search": "Suchen",
+  "placeholder": "Sitzung, Projekt oder etwas, das du einmal geschrieben hast",
+  "results": "Treffer",
+  "none": "Nichts gefunden. Durchsucht werden Namen, Projekte und alle deine Prompts.",
+  "open": "{key} öffnen",
+  "openBeside": "{key} daneben öffnen",
+  "close": "{key} schließen",
+  "peek": "Letzter Austausch",
+  "peekEmpty": "Noch nichts geschrieben."
+}

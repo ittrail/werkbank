@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist-test/
+recorder/.venv/
+__pycache__/
+test/ausgabe/
+*.log
+build/
+release/

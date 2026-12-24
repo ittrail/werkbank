@@ -1,0 +1,10 @@
+{
+  "label": "In diesem Tab suchen",
+  "count": "{at} von {of}",
+  "none": "Kein Treffer",
+  "earlier": "Früheres laden",
+  "earlierTip": "Durchsucht ist nur der geladene Teil des Verlaufs",
+  "previous": "Früherer Treffer (Enter)",
+  "next": "Späterer Treffer (Umschalt+Enter)",
+  "close": "Suche schließen (Esc)"
+}

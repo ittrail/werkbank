@@ -1,0 +1,10 @@
+{
+  "label": "Find in this tab",
+  "count": "{at} of {of}",
+  "none": "No matches",
+  "earlier": "Load earlier",
+  "earlierTip": "Only the loaded part of the history has been searched",
+  "previous": "Earlier match (Enter)",
+  "next": "Later match (Shift+Enter)",
+  "close": "Close search (Esc)"
+}

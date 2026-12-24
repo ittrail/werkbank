@@ -1,0 +1,9 @@
+livekit_ffi.dll contains FFmpeg, Copyright (c) the FFmpeg developers, <https://ffmpeg.org>.
+
+It is the copy maintained by Chromium, built without the parts under the GPL and used under the GNU Lesser General
+Public License, version 2.1 or later. The text of that licence follows. THIRD-PARTY-NOTICES.md, next to Werkbank.exe,
+names the exact source code of FFmpeg and of the library, and the script it is built with. The DLL lies in
+resources\recorder as a file of its own and may be replaced with one you built yourself.
+
+LAME, Copyright (c) the LAME developers, <https://lame.sourceforge.io>, is part of lameenc. CMakeLists.txt in
+<https://github.com/chrisstaite/lameenc> names its source archive. The same licence applies, version 2 or later.

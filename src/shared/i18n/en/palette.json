@@ -1,0 +1,12 @@
+{
+  "title": "Jump to",
+  "search": "Search",
+  "placeholder": "Session, project or something you once wrote",
+  "results": "Results",
+  "none": "Nothing found. The search covers names, projects and all your prompts.",
+  "open": "{key} open",
+  "openBeside": "{key} open alongside",
+  "close": "{key} close",
+  "peek": "Last exchange",
+  "peekEmpty": "Nothing written yet."
+}

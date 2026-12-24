@@ -1,0 +1,15 @@
+export { default as common } from './common.json';
+export { default as time } from './time.json';
+export { default as sidebar } from './sidebar.json';
+export { default as home } from './home.json';
+export { default as palette } from './palette.json';
+export { default as menus } from './menus.json';
+export { default as session } from './session.json';
+export { default as project } from './project.json';
+export { default as browser } from './browser.json';
+export { default as find } from './find.json';
+export { default as dialogs } from './dialogs.json';
+export { default as media } from './media.json';
+export { default as main } from './main.json';
+export { default as recorder } from './recorder.json';
+export { default as remote } from './remote.json';

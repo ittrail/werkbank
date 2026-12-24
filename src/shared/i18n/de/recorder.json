@@ -1,0 +1,17 @@
+{
+  "missing": "Die Aufnahme-Umgebung fehlt. Installiere Werkbank neu oder führe beim Entwickeln einmal „npm run setup:recorder“ aus.",
+  "crashed": "Die Aufnahme-Engine wurde unerwartet beendet. {why}",
+  "hotkey": "Strg+Alt+{key}",
+  "filterOff": "Echo- und Rauschfilter nicht verfügbar, Aufnahme läuft ohne: {why}",
+  "audioFailed": "Audiogerät lässt sich nicht öffnen: {why}",
+  "audioStopped": "Der Ton wird nicht mehr gespeichert: {why}",
+  "saveFailed": "Die Angaben zur Aufnahme lassen sich nicht speichern: {why}",
+  "videoDied": "Die Videoaufnahme von Bereich {area} ist ausgefallen. Entferne ihn und wähle ihn neu aus.",
+  "videoMissing": "Diesem Windows fehlt der Baustein, der Videos schreibt. Bereiche nimmt Werkbank darum nicht auf, Ton und Screenshots schon. Bei Windows N fügst du in den Einstellungen unter „Optionale Features“ das „Media Feature Pack“ hinzu, auf einem Server das Feature „Media Foundation“. Danach startest du den PC neu.",
+  "videoFailed": "Video {id} wurde abgebrochen: {why}",
+  "nameEmpty": "Der Name darf nicht leer sein.",
+  "nameChars": "Nicht erlaubt sind: {chars}",
+  "nameEnd": "Der Name darf nicht mit Punkt oder Leerzeichen enden.",
+  "renameTaken": "Umbenennen fehlgeschlagen: „{name}“ existiert bereits.",
+  "renameFailed": "Umbenennen fehlgeschlagen: {why}"
+}

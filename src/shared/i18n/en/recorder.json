@@ -1,0 +1,17 @@
+{
+  "missing": "The recorder is missing. Reinstall Werkbank or, in development, run “npm run setup:recorder” once.",
+  "crashed": "The recorder stopped unexpectedly. {why}",
+  "hotkey": "Ctrl+Alt+{key}",
+  "filterOff": "Echo and noise filter not available, recording without it: {why}",
+  "audioFailed": "Could not open the audio device: {why}",
+  "audioStopped": "Sound is no longer being saved: {why}",
+  "saveFailed": "The details of the recording cannot be saved: {why}",
+  "videoDied": "The video recording of area {area} has failed. Remove the area and select it again.",
+  "videoMissing": "This Windows lacks the component that writes videos. Werkbank cannot record areas, but it still records sound and screenshots. On Windows N, add the “Media Feature Pack” in Settings under “Optional features”, on a server add the “Media Foundation” feature. Then restart the PC.",
+  "videoFailed": "Video {id} was cut short: {why}",
+  "nameEmpty": "The name must not be empty.",
+  "nameChars": "Not allowed: {chars}",
+  "nameEnd": "The name must not end with a full stop or a space.",
+  "renameTaken": "Could not rename it: “{name}” already exists.",
+  "renameFailed": "Could not rename it: {why}"
+}

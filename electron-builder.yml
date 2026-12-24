@@ -1,0 +1,54 @@
+# Baut release/Werkbank-Setup-<Version>.exe: Installation nur für den angemeldeten Benutzer, ohne Administratorrechte.
+appId: at.ittrail.werkbank
+productName: Werkbank
+copyright: Copyright (c) 2026 IT-Trail GmbH, MIT
+directories:
+  output: release
+  buildResources: assets
+electronDist: node_modules/electron/dist # kommt ganz ins Paket, files gilt dafür nicht: debug.log daraus löscht probe-paket.cjs
+publish: null # sonst liest electron-builder das GitHub-Repo aus package.json und legt Dateien für ein Aktualisieren an, das es hier nicht gibt
+npmRebuild: false # node-pty und koffi bringen fertige N-API-Module mit
+files:
+  - dist/**
+  - "!dist/**/*.map"
+  - assets/**
+  - package.json
+  - "!node_modules/node-pty/{deps,src,third_party,scripts,typings}/**"
+  - "!node_modules/node-pty/prebuilds/{darwin-arm64,darwin-x64,win32-arm64}/**"
+  - "!node_modules/koffi/{doc,vendor}/**"
+  - "!node_modules/node-addon-api/**"
+  - "!**/*.pdb"
+  - "!**/*.{log,dmp}"
+asarUnpack:
+  - node_modules/node-pty/**
+  - node_modules/koffi/**
+  - node_modules/@koromix/**
+electronLanguages: [de, en-GB, en-US] # je Sprache aus src/shared/i18n die passenden
+extraResources:
+  - from: build/recorder/aufnahme
+    to: recorder
+extraFiles: # neben Werkbank.exe, wo auch Electron und Chromium ihre Lizenzen ablegen
+  - from: LICENSE
+    to: LICENSE.txt
+  - THIRD-PARTY-NOTICES.md
+  - from: build/LIZENZEN.txt # alle Texte, von scripts/lizenzen.mjs
+    to: LIZENZEN.txt
+win:
+  target: nsis
+  icon: assets/werkbank.ico
+  signExts: [.exe, .dll, .node, .pyd]
+  signtoolOptions:
+    sign: scripts/signieren.cjs # nur mit den Angaben für Azure in der Umgebung, sonst unsigniert
+    signingHashAlgorithms: [sha256]
+    publisherName: IT-Trail GmbH
+nsis:
+  include: scripts/installer.nsh
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: false
+  createStartMenuShortcut: true
+  shortcutName: Werkbank
+  runAfterFinish: false
+  deleteAppDataOnUninstall: false
+  artifactName: Werkbank-Setup-${version}.${ext}
+afterPack: scripts/probe-paket.cjs

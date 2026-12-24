@@ -1,0 +1,45 @@
+{
+  "pegRunning": {
+    "one": "{project}: {n} Sitzung läuft",
+    "other": "{project}: {n} Sitzungen laufen"
+  },
+  "pegIdle": "{project}: nichts läuft",
+  "pegHint": "Klick filtert, Doppelklick öffnet",
+  "only": "Nur {project}.",
+  "showAll": "Alle zeigen",
+
+  "lost": "Vor dem Neustart offen",
+  "lostSeen": "Zuletzt gesehen {when}.",
+  "lostCut": {
+    "one": "Eine Sitzung wurde mitten in der Arbeit unterbrochen, sie steht oben.",
+    "other": "{n} Sitzungen wurden mitten in der Arbeit unterbrochen, sie stehen oben."
+  },
+  "lostQuiet": "Keine davon war gerade bei der Arbeit.",
+  "lostHow": "Öffne eine und schick eine Nachricht, dann macht sie weiter.",
+  "lostDismiss": "Hinweis entfernen",
+  "damaged": "Beschädigte Datei",
+  "unsaved": "Nicht gespeichert",
+  "working": "Arbeitet gerade",
+  "rest": "Alles andere",
+  "all": "Alle Sitzungen",
+
+  "intro": "Deine Sitzungen sind schon da",
+  "introFound": {
+    "one": "{sessions} aus {n} Projekt gefunden.",
+    "other": "{sessions} aus {n} Projekten gefunden."
+  },
+  "introHow": "Ein Klick zeigt den Verlauf sofort, ohne Claude zu starten. Erst deine Nachricht weckt die Sitzung auf.",
+  "introJump": "springt zu jeder Sitzung, auch über Text, den du einmal geschrieben hast",
+  "introDrag": "Ziehen",
+  "introDragText": "aus der Liste an den Rand stellt etwas daneben, auf einen Agent legt es in dessen Eingabe",
+  "introKeys": "zeigt alle Tasten",
+  "introOpen": {
+    "one": "{n} offenes Terminal ansehen",
+    "other": "{n} offene Terminals ansehen"
+  },
+  "introOpenMem": {
+    "one": "{n} offenes Terminal ansehen, {mem} belegt",
+    "other": "{n} offene Terminals ansehen, {mem} belegt"
+  },
+  "introDone": "Verstanden"
+}

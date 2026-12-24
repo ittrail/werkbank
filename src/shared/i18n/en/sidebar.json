@@ -1,0 +1,51 @@
+{
+  "jumpTo": "Jump to…",
+  "boardTip": "Board with all sessions (Ctrl+Shift+H)",
+  "nextTip": "Jumps to the next session that needs you",
+  "done": "finished",
+  "moreOnBoard": "{n} more on the board",
+  "onlyRunning": "Running only",
+  "newProject": "New project",
+  "reading": "Reading histories…",
+  "noneRunning": "No session is running right now.",
+  "noProjects": "No projects yet. Create one, or start Claude in a folder.",
+  "olderProjects": {
+    "one": "{n} older project",
+    "other": "{n} older projects"
+  },
+  "resize": "Width of the project list",
+
+  "recording": "Recording in progress",
+  "needsTip": {
+    "one": "{n} session needs you",
+    "other": "{n} sessions need you"
+  },
+  "runningTip": {
+    "one": "{n} session running, {working} working",
+    "other": "{n} sessions running, {working} working"
+  },
+  "newAgentIn": "New agent in {project}",
+
+  "expand": "Expand {name}",
+  "collapse": "Collapse {name}",
+  "addAgent": "New agent ({project})",
+  "addAsset": "Add file ({project})",
+  "addSite": "Add Sitebin site ({project})",
+  "addLink": "Add link ({project})",
+  "addContact": "Add contact ({project})",
+  "addMeeting": "Start recording ({project})",
+  "startRecording": "Start recording…",
+  "linkRecording": "Link an existing recording…",
+
+  "showAll": "Show all {n}",
+  "showParked": {
+    "one": "Show {n} parked session",
+    "other": "Show {n} parked sessions"
+  },
+  "showLess": "Show less",
+  "fromYou": "from you",
+  "run": "Run {command}",
+  "copyPassword": "Copy password for {name}",
+  "lastPrompt": "Last prompt: {prompt}",
+  "elsewhere": "Running in another terminal"
+}

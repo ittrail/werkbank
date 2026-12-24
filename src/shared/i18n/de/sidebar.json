@@ -1,0 +1,51 @@
+{
+  "jumpTo": "Springe zu …",
+  "boardTip": "Tafel mit allen Sitzungen (Strg+Umschalt+H)",
+  "nextTip": "Springt zur nächsten Sitzung, die dich braucht",
+  "done": "ist fertig",
+  "moreOnBoard": "{n} weitere auf der Tafel",
+  "onlyRunning": "Nur laufende",
+  "newProject": "Projekt anlegen",
+  "reading": "Verläufe werden eingelesen …",
+  "noneRunning": "Gerade läuft keine Sitzung.",
+  "noProjects": "Noch keine Projekte. Lege eines an oder starte Claude in einem Ordner.",
+  "olderProjects": {
+    "one": "{n} älteres Projekt",
+    "other": "{n} ältere Projekte"
+  },
+  "resize": "Breite der Projektliste",
+
+  "recording": "Aufnahme läuft",
+  "needsTip": {
+    "one": "{n} Sitzung braucht dich",
+    "other": "{n} Sitzungen brauchen dich"
+  },
+  "runningTip": {
+    "one": "{n} Sitzung läuft, davon {working} bei der Arbeit",
+    "other": "{n} Sitzungen laufen, davon {working} bei der Arbeit"
+  },
+  "newAgentIn": "Neuer Agent in {project}",
+
+  "expand": "{name} aufklappen",
+  "collapse": "{name} zuklappen",
+  "addAgent": "Neuer Agent ({project})",
+  "addAsset": "Datei ablegen ({project})",
+  "addSite": "Sitebin-Seite eintragen ({project})",
+  "addLink": "Link eintragen ({project})",
+  "addContact": "Ansprechpartner eintragen ({project})",
+  "addMeeting": "Aufnahme starten ({project})",
+  "startRecording": "Aufnahme starten …",
+  "linkRecording": "Vorhandene Aufnahme verknüpfen …",
+
+  "showAll": "Alle {n} zeigen",
+  "showParked": {
+    "one": "{n} geparkte Sitzung einblenden",
+    "other": "{n} geparkte Sitzungen einblenden"
+  },
+  "showLess": "Weniger zeigen",
+  "fromYou": "von dir",
+  "run": "{command} starten",
+  "copyPassword": "Passwort von {name} kopieren",
+  "lastPrompt": "Zuletzt: {prompt}",
+  "elsewhere": "Läuft in einem anderen Terminal"
+}
