@@ -4,7 +4,7 @@
   "none": "Kein Treffer",
   "earlier": "Früheres laden",
   "earlierTip": "Durchsucht ist nur der geladene Teil des Verlaufs",
-  "previous": "Früherer Treffer (Enter)",
-  "next": "Späterer Treffer (Umschalt+Enter)",
+  "previous": "Früherer Treffer ({keys})",
+  "next": "Späterer Treffer ({keys})",
   "close": "Suche schließen (Esc)"
 }

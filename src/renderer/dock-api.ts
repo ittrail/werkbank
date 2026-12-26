@@ -1,11 +1,13 @@
 /** Alles, was Tabs öffnet. Getrennt von der Komponente, damit jede Stelle der Oberfläche es benutzen kann. */
 import type { DockviewApi, IDockviewPanel, DockviewGroupPanel } from 'dockview-react';
 import { t, type Key } from '../shared/i18n';
-import { api, project, remember, sessionById, setUi, showDialog, state, toast, ui, type Section } from './store';
+import { api, project, remember, sessionById, setUi, showDialog, state, toast, ui, type Section, type Spot } from './store';
 import { drop, guessSize, insertText, termOf } from './terminals';
 import { peerOf } from '../shared/peer';
-import { host, quote, shellName } from './format';
+import { noteTunnel, trueUrl } from '../shared/tunnel';
+import { fileUrl, host, quote, shellName } from './format';
 import { rightsOf, whyNot } from './rights';
+import { canRecord } from './system';
 
 export let dock: DockviewApi | undefined;
 export const setDock = (d: DockviewApi | undefined): void => { dock = d; };
@@ -49,14 +51,17 @@ export function focusPane(p = dock?.activePanel): void {
 }
 
 /** Tabs mit festem Namen. dockview merkt sich den Titel vom Öffnen, auch über einen Neustart: nach einem Wechsel der Sprache neu setzen. */
-const NAMES: Record<string, Key> = { home: 'common.board', recorder: 'common.recording', remote: 'remote.title' };
+const NAMES: Record<string, Key> = { home: 'common.board', recorder: 'common.recording', remote: 'remote.title', usage: 'usage.title' };
 export function nameTabs(): void { for (const p of dock?.panels ?? []) { const k = NAMES[p.api.component]; if (k) p.api.setTitle(t(k)); } }
 
 export function openHome(): void { open('home', 'home', t(NAMES.home), {}); }
 
-export function openSession(sessionId: string, o: OpenOpts = {}): void {
+/** Zurück ans Ende des Verlaufs oder ins Terminal */
+export const clearSpot = (sessionId: string): void => { if (ui.spots[sessionId]) setUi({ spots: { ...ui.spots, [sessionId]: undefined } }); };
+export function openSession(sessionId: string, o: OpenOpts & { /** Eine frühere Stelle statt des Endes */ spot?: Spot } = {}): void {
   const s = sessionById(sessionId), have = find((p) => p.sessionId === sessionId);
   remember(sessionId);
+  if (o.spot) setUi({ spots: { ...ui.spots, [sessionId]: o.spot } }); else clearSpot(sessionId);
   if (have && have.id !== 's:' + sessionId) have.api.setActive(); else open('s:' + sessionId, 'session', s?.title ?? t('common.session'), { sessionId }, o);
   setUi({ palette: false, menu: null });
   requestAnimationFrame(() => focusPane());
@@ -64,16 +69,11 @@ export function openSession(sessionId: string, o: OpenOpts = {}): void {
 export const openProject = (projectId: string, section: Section = 'agents', o: OpenOpts = {}): void => { open('p:' + projectId, 'project', project(projectId)?.name ?? t('common.project'), { projectId, section }, o); };
 
 let webN = 0;
-/** Adressen des Tunnels zu anderen PCs: hier erreichbar unter → heißt dort */
-const tunnels = new Map<string, string>();
-const place = (u: string): string => (/^https?:/.test(u) ? new URL(u).origin : u);
-/** So heißt eine Adresse auf dem PC, auf dem die Seite wirklich läuft. Gezeigt und gemerkt wird immer diese. */
-export function trueUrl(u: string): string { for (const [here, there] of tunnels) if (u.startsWith(here)) return there + u.slice(here.length); return u; }
 /** Adresse zum Laden. Für andere PCs öffnet sich dabei der Tunnel; '' = geht gerade nicht. */
 export async function reach(projectId: string, url: string): Promise<string> {
   if (!peerOf(projectId)) return url;
   const u = await api.localUrl(projectId, url);
-  if (u && u !== url) tunnels.set(/^wb:/.test(url) ? u : place(u), /^wb:/.test(url) ? url : place(url));
+  noteTunnel(u, url);
   return u;
 }
 export function openUrl(projectId: string, url: string, title = '', o: OpenOpts & { siteId?: string } = {}): void {
@@ -92,14 +92,16 @@ export function openAsset(id: string, o: OpenOpts = {}): void {
   if (!rightsOf(id).online) { toast(whyNot(rightsOf(id))); return; }
   if (a.kind === 'office' || a.kind === 'model' || a.kind === 'other') { api.openAsset(id); return; }
   if (peerOf(id) && (a.kind === 'html' || a.kind === 'pdf')) { openUrl(a.projectId, `wb://asset/${encodeURIComponent(id)}`, a.name, o); return; }
-  if (a.kind === 'html' || a.kind === 'pdf') { openUrl(a.projectId, 'file:///' + encodeURI(a.path.replace(/\\/g, '/')).replace(/#/g, '%23'), a.name, o); return; }
+  if (a.kind === 'html' || a.kind === 'pdf') { openUrl(a.projectId, fileUrl(a.path), a.name, o); return; }
   open('a:' + id, 'asset', a.name, { assetId: id, projectId: a.projectId }, o);
 }
 export const openMeeting = (id: string, o: OpenOpts = {}): void => { const m = state.meetings.find((x) => x.id === id); open('m:' + id, 'meeting', m?.name ?? t('common.meeting'), { meetingId: id, projectId: m?.projectId }, o); };
 export function openRecorder(projectId: string): void {
+  if (!canRecord()) return;
   if (state.recorder.recording) projectId = state.recorder.projectId;
   open('recorder', 'recorder', t(NAMES.recorder), { projectId });
 }
+export const openUsage = (): void => { open('usage', 'usage', t(NAMES.usage), {}); };
 export const openRemote = (): void => { open('remote', 'remote', t(NAMES.remote), {}); };
 /** Namen der Shells auf Linux und Mac, etwa zsh. Die erste Meldung eines Terminals kann vor oder nach der Antwort auf openShell kommen. */
 const shells = new Map<string, string>();

@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Werkbank Aufnahme</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #101010; color: #fff; font: 600 16px "Segoe UI", system-ui, sans-serif; user-select: none; }
+  body.auswahl { cursor: crosshair; }
+  canvas { position: fixed; left: 0; top: 0; }
+  #dunkel, #box { position: fixed; }
+  #dunkel { inset: 0; background: rgb(0 0 0 / .5); }
+  #box { outline: 2px solid #ff3d00; box-shadow: 0 0 0 100000px rgb(0 0 0 / .5); }
+  #groesse { position: fixed; padding: 1px 6px; background: rgb(0 0 0 / .6); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #hilfe { position: fixed; top: 24px; left: 50%; transform: translateX(-50%); margin: 0; padding: 10px 16px; max-width: 90vw; background: #202020; border: 1px solid #ff3d00; text-align: center; }
+  body.hinweis { background: #e65100; cursor: pointer; }
+  body.hinweis.leise { background: #555; cursor: default; }
+  #text { display: inline-block; padding: 6px 14px; white-space: pre; font-variant-numeric: tabular-nums; }
+  [hidden] { display: none !important; }
+</style>
+<canvas hidden></canvas><div id="dunkel" hidden></div><div id="box" hidden></div><span id="groesse" hidden></span><p id="hilfe" hidden></p><span id="text" hidden></span>

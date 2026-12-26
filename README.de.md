@@ -1,9 +1,10 @@
 # Werkbank
 
-Ein Windows-Programm für alle, die mit vielen Sitzungen von [Claude Code](https://code.claude.com) zugleich arbeiten.
+Ein Programm für Windows, macOS und Linux für alle, die mit vielen Sitzungen von [Claude Code](https://code.claude.com) zugleich arbeiten.
 Es hält deine Projekte an einem Platz, mit Sitzungen, Terminals, Dateien, laufenden Web-Apps und Aufnahmen, und zeigt,
 welche Sitzung auf dich wartet. Was gerade nichts tut, lässt sich parken: Der Prozess endet, der Verlauf bleibt lesbar,
-und deine nächste Nachricht weckt die Sitzung wieder auf.
+und deine nächste Nachricht weckt die Sitzung wieder auf. Dazu siehst du, wie viel von deinem Claude-Abo verbraucht ist und
+wofür.
 
 Auf Wunsch verbinden sich mehrere Rechner miteinander, von Gerät zu Gerät verschlüsselt. Dann bedienst du auch die
 Sitzungen auf einem anderen PC, auf einem Server ohne Bildschirm oder vom Handy aus.
@@ -21,26 +22,47 @@ Claude Code sind Produkte von Anthropic, und du brauchst dafür deinen eigenen Z
   <a href="docs/bilder/side-by-side-de.webp"><img src="docs/bilder/side-by-side-de.webp" alt="Zwei Sitzungen nebeneinander: links das Terminal einer arbeitenden, rechts der Verlauf einer geparkten mit dem Feld zum Aufwecken" width="49%"></a>
 </p>
 <p>
+  <a href="docs/bilder/usage-de.webp"><img src="docs/bilder/usage-de.webp" alt="Die Seite Verbrauch: die Limits zweier Claude-Konten, darunter die Tokens der letzten sieben Tage als Balken und nach Projekten aufgeteilt" width="49%"></a>
+  <a href="docs/bilder/schedules-de.webp"><img src="docs/bilder/schedules-de.webp" alt="Die Zeitpläne eines Projekts: ein Auftrag, der von Montag bis Freitag um 06:30 startet" width="49%"></a>
+</p>
+<p>
   <a href="docs/bilder/connections-de.webp"><img src="docs/bilder/connections-de.webp" alt="Die Seite Verbindungen: drei gekoppelte Rechner, je mit dem, was sie hier sehen dürfen und was du dort siehst" width="49%"></a>
   <a href="docs/bilder/recording-de.webp"><img src="docs/bilder/recording-de.webp" alt="Eine aufgenommene Besprechung: Abspielen mit wichtigen Stellen, Screenshots und Mitschrift" width="49%"></a>
 </p>
 
 Alle Projekte, Namen und Texte auf den Bildern sind erfunden. Das Programm gibt es auf Deutsch und Englisch.
 
-## Vorweg: Claude fragt nicht nach
+## Vorweg: ob Claude nachfragt
 
-Werkbank startet Claude Code mit `--dangerously-skip-permissions`. Claude führt damit Befehle aus und ändert Dateien,
-ohne vorher zu fragen, und hat dabei alle Rechte deines Kontos. Willst du gefragt werden, lösch diese Option in den
-Einstellungen unter „Startoptionen für Claude“. Jede Frage steht dann auf dem gelben Schild.
+Claude Code fragt, bevor es Befehle ausführt oder Dateien ändert. Jede Frage steht dann auf dem gelben Schild, und du kannst
+sie auch von einem anderen Rechner oder vom Handy aus beantworten.
+
+Soll Claude ohne Rückfrage arbeiten, trag in den Einstellungen unter „Startoptionen für Claude“
+`--dangerously-skip-permissions` ein. Claude führt dann Befehle aus und ändert Dateien mit allen Rechten deines Kontos. **Bis
+Version 1.2.1 war das die Voreinstellung.** Aktualisierst du von dort, bleiben deine Startoptionen, wie sie sind.
 
 ## Installieren
 
-Du brauchst Windows 10 oder 11 auf einem x64-Prozessor und Claude Code, installiert und angemeldet. Den Installer gibt es
-bei jedem [Release](https://github.com/ittrail/werkbank/releases). Er richtet Werkbank nur für dein Windows-Konto ein und
-braucht keine Administratorrechte.
+Du brauchst Claude Code, installiert und angemeldet. Die Dateien gibt es bei jedem
+[Release](https://github.com/ittrail/werkbank/releases).
 
-Eine Werkbank mit Fenster für macOS und Linux gibt es noch nicht, sie ist geplant. Auf beiden läuft der
-[Dienst ohne Fenster](https://github.com/ittrail/werkbank-headless).
+| System | Datei | So geht es |
+|---|---|---|
+| Windows 10 und 11, x64 | `Werkbank-Setup-<Version>.exe` | Starten. Sie richtet Werkbank nur für dein Windows-Konto ein und braucht keine Administratorrechte |
+| macOS ab 13 | `Werkbank-<Version>-arm64.dmg` für Apple-Chips, `-x64.dmg` für Intel | Öffnen und Werkbank auf „Programme“ ziehen |
+| Debian 12, Ubuntu ab 22.04, x64 und arm64 | `werkbank_<Version>_<amd64\|arm64>.deb` | `sudo apt install ./werkbank_<Version>_amd64.deb` |
+| Fedora und andere Systeme mit RPM | `werkbank-<Version>.<x86_64\|aarch64>.rpm` | `sudo dnf install ./werkbank-<Version>.x86_64.rpm` |
+| Anderes Linux mit glibc ab 2.28 | `Werkbank-<Version>-<x86_64\|arm64>.AppImage` | Ausführbar machen und starten. Unter Ubuntu ab 24.04 nimm das `.deb`: Dort sperrt das System den Sandkasten von AppImages |
+
+Die Programme für Windows und macOS sind von der IT-Trail GmbH signiert, die für macOS außerdem von Apple beglaubigt. Die Pakete
+für Linux sind nicht signiert, vergleich sie darum mit den Prüfsummen beim Release.
+
+**Die Fassungen für macOS und Linux sind neu.** Die für Intel-Chips haben wir nur auf einem Mac mit Apple-Chip geprüft,
+über Rosetta, noch nicht auf einem echten Intel-Mac. Unter Linux haben wir Werkbank mit Fenster in Ubuntu 24.04
+unter Windows (WSL) geprüft, noch nicht auf einem echten Desktop wie GNOME oder KDE. Geht dort etwas nicht, [sag es uns](https://github.com/ittrail/werkbank/issues) bitte.
+Besprechungen aufnehmen geht bisher nur unter Windows.
+
+Für einen Rechner ohne Bildschirm nimm den [Dienst ohne Fenster](https://github.com/ittrail/werkbank-headless).
 
 ## Was wo ist
 
@@ -50,14 +72,27 @@ Eine Werkbank mit Fenster für macOS und Linux gibt es noch nicht, sie ist gepla
 | Agents | Alle Claude-Sitzungen des Projekts, auch die in anderen Terminals, mit Zeichen und Namen des Terminal-Tabs |
 | Assets | Was du eingefügt oder abgelegt hast und was Claude im Projekt erzeugt hat |
 | Laufende Apps | Webserver, die aus dem Projektordner laufen, mit Browseransicht |
-| Sitebin | Seiten, die aus dem Projekt auf [Sitebin](https://github.com/ittrail/sitebin.io) veröffentlicht sind, samt View-Passwort (mit deinem Windows-Konto verschlüsselt) |
+| Zeitpläne | Aufträge, die von selbst starten: einmal, täglich oder an bestimmten Tagen |
+| Sitebin | Seiten, die aus dem Projekt auf [Sitebin](https://github.com/ittrail/sitebin.io) veröffentlicht sind, samt View-Passwort (mit deinem Konto am Rechner verschlüsselt) |
 | Links | Adressen aus den Sitzungen; wichtige mit Stern merken |
 | Ansprechpartner | Von Hand gepflegt |
-| Meetings | Aufnahmen mit Ton, Bildschirmbereichen, Screenshots und wichtigen Stellen, auch ganz ohne Ton |
+| Meetings | Aufnahmen mit Ton, Bildschirmbereichen, Screenshots und wichtigen Stellen, auch ganz ohne Ton. Aufnehmen geht nur unter Windows |
 
-Alle Tasten zeigt `F1`. Die wichtigsten: `Strg+Leertaste` springt überallhin, `Strg+Umschalt+Leertaste` zur nächsten
-Sitzung, die dich braucht. Aus jeder Liste kannst du ziehen: an den Rand öffnet daneben, auf einen Agent legt den Hinweis
-in dessen Eingabe.
+Alle Tasten zeigt `F1`. Die wichtigsten: `Strg+Leertaste` springt überallhin, auch über einen Satz, den du oder Claude einmal
+geschrieben hat, `Strg+Umschalt+Leertaste` zur nächsten Sitzung, die dich braucht. Am Mac sind es `⌘K` und `⇧⌘K`. Aus jeder
+Liste kannst du ziehen: an den Rand öffnet daneben, auf einen Agent legt den Hinweis in dessen Eingabe.
+
+## Limits, Verbrauch und Zeitpläne
+
+- **Limits:** Die Zeile unten im Fenster zeigt, wie viel von deinem Claude-Abo verbraucht ist und wann die Limits neu beginnen.
+  Claude Code meldet das den Sitzungen, die Werkbank startet. Dafür gibt Werkbank ihnen eine stumme Statuszeile mit; hast du
+  eine eigene, läuft sie weiter.
+- **Verbrauch:** Ein Klick auf die Zeile öffnet die Seite mit den Tokens je Stunde, Tag, Woche oder Monat, aufgeteilt nach
+  Projekt, Sitzung, Modell und Agents. Werkbank zählt sie in den Verläufen auf deinem Rechner und fragt keinen Server.
+- **Bleibt eine Sitzung am Limit stehen,** sagt sie, wann es endet. Schaltest du das ein, schickt Werkbank ihr danach „Mach bitte
+  weiter.“
+- **Zeitpläne** starten eine gewöhnliche Sitzung mit deinem Auftrag. Werkbank muss zu der Zeit laufen; war sie aus, holt sie den
+  Start bis zu eine Stunde lang nach. Fragt Claude etwas, wartet die Sitzung auf dich.
 
 ## Was man wissen sollte
 
@@ -67,13 +102,17 @@ in dessen Eingabe.
 - **Beenden:** Werkbank zeigt vorher, was damit endet: arbeitende oder wartende Agents, offene Terminals, Web-Apps daraus
   und angefangener Text. „Fertig arbeiten lassen“ hält arbeitende Agents im Hintergrund am Leben und beendet sich danach
   selbst.
+- **Am Mac** arbeiten Agents weiter, wenn du das Fenster schließt. Das Dock-Symbol holt es zurück, `⌘Q` beendet Werkbank.
 - **Nach Absturz oder Neustart des PCs** zeigt die Tafel, welche Sitzungen offen waren und welche mitten in der Arbeit waren.
 - **Sitzungen in anderen Terminals** kannst du mitlesen. „Hierher holen“ beendet sie dort und setzt sie hier fort.
-- **Bildschirmvideos** schreibt der H.264-Encoder, den Windows mitbringt. Windows N fehlt er, bis du unter „Optionale Features“ das
+- **Zwei Recorder:** In den Einstellungen kannst du einen neuen wählen. Er speichert den Ton als M4A und schreibt auf Wunsch eine
+  Zeitachse mit Klicks und Fehlern aus dem Browser der Werkbank. Weil ihn noch kaum jemand benutzt hat, bleibt der bisherige
+  voreingestellt.
+- **Bildschirmvideos** des bisherigen Recorders schreibt der H.264-Encoder, den Windows mitbringt. Windows N fehlt er, bis du unter „Optionale Features“ das
   „Media Feature Pack“ hinzufügst; bis dahin nimmt Werkbank nur Ton und Screenshots auf und sagt das. Bereiche über 4096 × 2304
   Pixel (etwa zwei 4K-Bildschirme) werden verkleinert, der Maßstab steht in der Datei neben dem Video.
 - **Eingabeprotokoll der Aufnahme:** Es ist aus, bis du es in den Einstellungen der Aufnahme einschaltest. Dann schreibt es alles mit, was du tippst, auch Passwörter.
-- **Wo die Daten liegen:** in `C:\Users\<du>\Werkbank` Einstellungen, Kontakte, eingefügte Assets, Meetings, Index und
+- **Wo die Daten liegen:** im Ordner `Werkbank` in deinem Benutzerordner Einstellungen, Kontakte, eingefügte Assets, Meetings, Index und
   `protokoll.log`. Die Verläufe gehören Claude Code (`~/.claude`), Werkbank liest sie nur. Sie verlässt sich dabei auf
   Claude Codes eigene Dateien. Eine neue Fassung von Claude Code kann darum etwas stören, bis Werkbank nachzieht.
 
@@ -86,14 +125,17 @@ stehen die Projekte beider Rechner in einer Liste. Ein kleiner Punkt an der Proj
 anderen Rechner liegt; seine Farbe legst du je Rechner fest.
 
 - **Freigabe je Verbindung, jederzeit änderbar:** „Alle Projekte, immer“ (auch künftige) oder ausgewählte, dazu „Nur
-  ansehen“ oder „Arbeiten“.
-- **„Arbeiten“ heißt volle Macht:** Über Agents und Terminals kann die andere Seite alles, was dein Windows-Konto kann,
+  ansehen“ oder „Arbeiten“ und ob die andere Seite die Limits deines Claude-Kontos sieht.
+- **„Arbeiten“ heißt volle Macht:** Über Agents und Terminals kann die andere Seite alles, was dein Konto am Rechner kann,
   auch außerhalb der gewählten Projekte. Nur „Nur ansehen“ ist wirklich auf die Projekte begrenzt.
+- **Eine Antwort gilt der Frage, die du siehst:** Antworten zwei Geräte fast gleichzeitig, erteilt die zweite Antwort nicht aus
+  Versehen die nächste Freigabe. Dafür braucht es auf beiden Seiten Version 1.3.
 - **Trennen** geht auf jeder Seite, sofort, auch wenn die andere gerade aus ist.
 - **Der Proxy** reicht nur verschlüsselte Daten weiter. Er sieht, welche Geräte wann von welcher IP-Adresse aus da sind, wer
   mit wem verbunden ist und wie viel übertragen wird, aber keine Namen, Projekte oder Inhalte.
-- Schlüssel und Verbindungen liegen in `remote.json` im Datenordner, der private Schlüssel mit deinem Windows-Konto
-  verschlüsselt.
+- Schlüssel und Verbindungen liegen in `remote.json` im Datenordner. Den privaten Schlüssel verschlüsselt unter Windows dein
+  Windows-Konto, am Mac der Schlüsselbund und unter Linux der Schlüsselbund des Desktops. Gibt es dort keinen, liegt er in
+  einer Datei, die nur dein Konto lesen kann.
 
 **Der öffentliche Proxy.** Voreingestellt ist der öffentliche Proxy, den die IT-Trail GmbH betreibt
 (`werkbank-proxy.ittrail.cloud`). Er bleibt bis auf Weiteres online, kann aber jederzeit offline gehen. Eine Garantie für
@@ -110,7 +152,7 @@ Bauplan und Sicherheitsüberlegungen: [docs/VERBINDUNGEN.md](docs/VERBINDUNGEN.m
 
 | Repo | Inhalt |
 |---|---|
-| **werkbank** (dieses) | Das Windows-Programm und der Kern, den der Dienst mitbenutzt |
+| **werkbank** (dieses) | Das Programm mit Fenster und der Kern, den der Dienst mitbenutzt |
 | [werkbank-headless](https://github.com/ittrail/werkbank-headless) | Der Dienst ohne Fenster für Windows, macOS und Linux |
 | [werkbank-proxy](https://github.com/ittrail/werkbank-proxy) | Der Vermittler, über den die Geräte einander finden |
 | [werkbank-client-kern](https://github.com/ittrail/werkbank-client-kern) | Der gemeinsame Rust-Kern der beiden Apps |
@@ -119,27 +161,31 @@ Bauplan und Sicherheitsüberlegungen: [docs/VERBINDUNGEN.md](docs/VERBINDUNGEN.m
 
 ## Aus dem Quelltext bauen
 
-Du brauchst Windows, Node.js ab 22.12 und für die Aufnahme Python 3.13. Tests und Typprüfung lesen den Quelltext des
-Proxys, darum gehört er daneben:
+Du brauchst Node.js ab 22.12 und für den bisherigen Recorder unter Windows Python 3.13. Tests und Typprüfung lesen den
+Quelltext des Proxys, darum gehört er daneben:
 
-```powershell
+```sh
 git clone https://github.com/ittrail/werkbank.git
 git clone https://github.com/ittrail/werkbank-proxy.git
-cd werkbank-proxy; npm ci
-cd ..\werkbank; npm ci
+cd werkbank-proxy
+npm ci
+cd ../werkbank
+npm ci
 npm start                 # baut und startet; beim ersten Mal lädt es Electron
 ```
 
-Ohne die Aufnahme geht alles andere. `npm run setup:recorder` legt ihre Python-Umgebung in `recorder\.venv` an (rund 140 MB).
+Unter Windows legt `npm run setup:recorder` die Python-Umgebung des bisherigen Recorders in `recorder\.venv` an (rund 140 MB). Der
+neue braucht nichts weiter.
 
-Der Installer:
+Die Pakete:
 
-```powershell
-npm run recorder          # packt die Aufnahme nach build\recorder
-npm run paket             # schreibt release\Werkbank-Setup-<Version>.exe
-```
+| Befehl | Läuft unter | Was er nach `release` schreibt |
+|---|---|---|
+| `npm run recorder`, dann `npm run paket` | Windows | `Werkbank-Setup-<Version>.exe` |
+| `npm run paket:mac -- --ohne-signatur` | macOS | Beide Abbilder, unsigniert. Ohne die Option signiert und beglaubigt er sie, siehe Anfang von [`scripts/paket-mac.sh`](scripts/paket-mac.sh) |
+| `npm run paket:linux` | macOS mit Docker | `.deb`, `.rpm` und AppImage für x64 und arm64 |
 
-Er ist unsigniert, solange die Angaben für Azure Artifact Signing nicht in der Umgebung stehen. Welche das sind, steht am
+Der Installer für Windows ist unsigniert, solange die Angaben für Azure Artifact Signing nicht in der Umgebung stehen. Welche das sind, steht am
 Anfang von [`scripts/signieren.cjs`](scripts/signieren.cjs). Bevor du einen selbst gebauten Installer weitergibst, lies
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md): Die gepackte Aufnahme enthält Bibliotheken unter der LGPL.
 Gerät ein Encoder unter der GPL hinein (x264, x265), bricht der Bau ab.
@@ -154,7 +200,7 @@ Gerät ein Encoder unter der GPL hinein (x264, x265), bricht der Bau ab.
 | `node test/mischung.mjs <Ordner>` | Alte und neue Werkbank an altem und neuem Proxy, alle acht Mischungen. Im Ordner liegen `werkbank` und `werkbank-proxy` im alten Stand, beide mit `node_modules` |
 | `node test/proxywechsel.mjs <Ordner> --alt=<Ordner> --neu=<Ordner>` | Vor jeder Auslieferung des Proxys: Der neue übernimmt die Daten des alten, gekoppelte PCs bleiben verbunden, Trennen geht, der Rückweg auch. `--buero` und `--notebook` mischen zwei Versionen der App |
 | `node test/film.mjs <Zielordner>` | Prüft das Bildschirmvideo mit erfundenen Bildern: Jedes steht im Chromium der App genau zu seiner Zeit da, auch nach einem Absturz, einem Schreibfehler und einer Viertelstunde Standby. Fasst den Bildschirm nicht an |
-| `node test/recorder.mjs <Zielordner>` | Prüft die Aufnahme ohne Ton, das Eingabeprotokoll ist eine Attrappe. Aufgenommen wird nur ein eigenes kleines Fenster, das dafür kurz oben links steht. `AUFNAHME=<Pfad zu aufnahme.exe>` nimmt das gepackte Programm |
+| `node test/recorder.mjs [--neu] <Zielordner>` | Prüft die Aufnahme ohne Ton, mit `--neu` den neuen Recorder, das Eingabeprotokoll ist eine Attrappe. Aufgenommen wird nur ein eigenes kleines Fenster, das dafür kurz oben links steht. `AUFNAHME=<Pfad zu aufnahme.exe>` nimmt das gepackte Programm |
 | `node test/vorschau.mjs <Zielordner> [Ansicht …] [lang=en]` | Fotografiert die Oberfläche mit erfundenen Daten |
 
 Die Tests nehmen den Quelltext des Proxys, gebaut werden muss er dafür nicht. Tests, die `electron.exe` selbst starten
@@ -169,17 +215,18 @@ Praxistest auf das gepackte Programm.
 | `src/kern/system` | Alles, was je Betriebssystem anders geht: Prozesse, Ports, Shell, Ordnerauswahl |
 | `src/kern/terminal-host.ts`, `indexer.ts` | Ein eigener Prozess je Terminal; ein Thread, der die Verläufe liest |
 | `src/main` | Die Desktop-App um den Kern herum: Fenster, Menüs, Dialoge, Zwischenablage, Meldungen, `wb:`-Protokoll, Recorder |
+| `src/aufnahme` | Der neue Recorder. Bauplan: [docs/RECORDER.md](docs/RECORDER.md) |
 | `src/remote` | Verbindungen, auch die Sprache mit dem Proxy |
 | `src/renderer` | Oberfläche |
 | `src/shared` | Typen, Regeln für Pfade, Titel und Funde, alle Texte |
-| `recorder` | Aufnahme in Python |
+| `recorder` | Der bisherige Recorder, in Python |
 
 ### Weitere Sprachen
 
 Die Texte liegen in `src/shared/i18n/<sprache>/`. Ordner `de` kopieren, übersetzen und in `src/shared/i18n/index.ts` eintragen.
-`npm test` meldet fehlende Texte und Platzhalter. Die wenigen Texte der Aufnahmefenster stehen in `recorder/texte.py`.
+`npm test` meldet fehlende Texte und Platzhalter. Die wenigen Texte der Fenster des bisherigen Recorders stehen in `recorder/texte.py`.
 
 ## Lizenz
 
-[MIT](LICENSE). Der Installer enthält auch Software unter anderen Lizenzen:
+[MIT](LICENSE). Die Pakete enthalten auch Software unter anderen Lizenzen:
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

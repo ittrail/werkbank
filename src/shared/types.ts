@@ -33,6 +33,34 @@ export interface Session {
   lost?: 'busy' | 'idle';
   /** Nie automatisch parken (z. B. weil ein Timer in der Sitzung läuft). */
   keep: boolean;
+  /** Am Limit stehen geblieben und seither nicht weitergelaufen. at = seit wann, resets = wann es laut Claude neu beginnt; das kann schon vorbei sein. again = Dann macht sie von selbst weiter, der Mensch hat es eingeschaltet */
+  limit?: { kind: Limit['kind']; resets: number; at: number; again?: number };
+}
+
+/** Uhrzeit und Tage gelten in der Ortszeit des Rechners, auf dem der Plan liegt */
+export interface PlanInput {
+  /** Fehlt = neu */
+  id?: string;
+  projectId: string;
+  /** Leer = der Anfang des Auftrags */
+  title: string;
+  prompt: string;
+  /** HH:MM */
+  time: string;
+  repeat: 'einmal' | 'taeglich' | 'werktags' | 'woechentlich';
+  /** Bei woechentlich: 1 = Montag bis 7 = Sonntag */
+  days?: number[];
+  /** Bei einmal: JJJJ-MM-TT */
+  date?: string;
+  on: boolean;
+}
+/** why steht bei allem außer gestartet und verpasst */
+export interface PlanRun { /** Wann er dran war */ at: number; result: 'gestartet' | 'ausgelassen' | 'verpasst' | 'fehlgeschlagen'; sessionId?: string; why?: Msg }
+export interface Plan extends Required<PlanInput> {
+  /** Nächster Zeitpunkt, 0 = keiner */
+  next: number;
+  /** Die letzten fünf Läufe, der neueste zuerst */
+  runs: PlanRun[];
 }
 
 export interface Project {
@@ -151,9 +179,15 @@ export interface RecorderOptions {
   inputLog: boolean;
   cursor: boolean;
   fps: number;
+  /** Der Recorder ohne Python (docs/RECORDER.md). Fehlt = der bisherige */
+  neu?: boolean;
+  /** Nur ohne Python: Klicks und Konsolenfehler aus dem eingebauten Browser festhalten. Fehlt = an */
+  timeline?: boolean;
 }
 
 export interface RecorderState {
+  /** Es ist der ohne Python: Manche Einstellung des bisherigen gibt es dort nicht */
+  neu?: boolean;
   running: boolean;
   recording: boolean;
   starting: boolean;
@@ -205,13 +239,19 @@ export interface State {
   apps: RunningApp[];
   scripts: StartScript[];
   meetings: Meeting[];
+  /** Zeitpläne, der nächste zuerst */
+  plans: Plan[];
   recorder: RecorderState;
   settings: Settings;
   remote: RemoteState;
+  /** Claude-Konten mit gültigen Limits, das dieses PCs zuerst */
+  accounts: Account[];
   /** Wann die als „lost“ markierten Sitzungen zuletzt liefen, 0 = keine */
   lostAt: number;
   /** Fortschritt des Verlaufs-Index: 0..1, 1 = fertig */
   indexing: number;
+  /** So weit sind Claudes Antworten für die Suche gelesen, 0 bis 1. Nur vom eigenen Rechner, reist nicht */
+  answersReady: number;
   /** Was mit den gespeicherten Dateien dieses Rechners nicht stimmt; leer = alles gut. Geht nie an Gegenstellen */
   troubles: Trouble[];
 }
@@ -221,6 +261,48 @@ export interface State {
  * unsaved = Änderungen stehen nur im Speicher, weitere Versuche laufen. Verschwindet von selbst.
  */
 export interface Trouble { file: 'werkbank.json' | 'remote.json'; kind: 'damaged' | 'unsaved'; text: Msg; at: number; /** Nur der Dateiname */ copy?: string }
+
+/* ------------------------------------------------------------ Verbrauch, siehe docs/VERBRAUCH.md */
+
+/** Ausgabe, davon von Agents, neue Eingabe, aus dem Zwischenspeicher gelesen, dorthin geschrieben */
+export type Tokens = [out: number, agents: number, input: number, read: number, write: number];
+
+export interface Limit {
+  kind: 'five_hour' | 'seven_day';
+  /** Verbraucht in Prozent */
+  used: number;
+  /** Wann es neu beginnt; danach gilt der Wert nicht mehr */
+  resets: number;
+  /** Wann Claude ihn gemeldet hat */
+  at: number;
+}
+/** Ein Claude-Konto. Dasselbe Konto auf mehreren Rechnern ist ein Eintrag; das des eigenen PCs steht vorne */
+export interface Account {
+  /** Prüfsumme, sagt nichts über das Konto */
+  id: string;
+  /** Name der Organisation; leer, wenn eine Mailadresse darin steckt */
+  name: string;
+  /** Tarif, etwa „Claude Max“ */
+  plan: string;
+  limits: Limit[];
+  /** Kennungen der Gegenstellen, auf denen es benutzt wird; '' = dieser PC */
+  on: string[];
+}
+
+/** Verbrauch eines Rechners in einem Zeitraum, das Größte zuerst */
+export interface Usage {
+  /** Älteste gezählte Stunde, 0 = noch keine */
+  since: number;
+  /** So viel der Verläufe ist gelesen, 0..1 */
+  ready: number;
+  /** Eine Summe je gefragtem Abschnitt */
+  bars: Tokens[];
+  /** Kennung '' = gehört zu keinem Projekt. Alle zusammen ergeben die Gesamtsumme */
+  projects: { id: string; name: string; sum: Tokens }[];
+  /** Höchstens 100, und nur solche, die noch in der Liste stehen */
+  sessions: { id: string; projectId: string; title: string; sum: Tokens }[];
+  models: { model: string; sum: Tokens }[];
+}
 
 export interface Turn {
   role: 'du' | 'claude';
@@ -242,13 +324,20 @@ export interface SearchHit {
   text: string;
   at: number;
 }
+/** Eine Antwort von Claude, in der alle gesuchten Wörter vorkommen. text = Ausschnitt mit der Fundstelle */
+export interface AnswerHit extends SearchHit {
+  /** history(sessionId, before) liefert den Abschnitt, in dem sie steht: die Zeile mit role 'claude' und demselben at */
+  before: number;
+  /** Die Wörter stehen genau so hintereinander da */
+  exact?: true;
+}
 
 /* ------------------------------------------------------------ Verbindungen zu anderen Werkbanken */
 
 /** lesen = ansehen; arbeiten = Agents und Terminals bedienen, also alles, was dieses Windows-Konto kann */
 export type ShareLevel = 'lesen' | 'arbeiten';
 /** Was eine Gegenstelle von diesem PC sieht. „alle“ schließt Projekte ein, die es noch gar nicht gibt. */
-export interface ShareRule { projects: 'alle' | 'auswahl' | 'keine'; ids: string[]; level: ShareLevel }
+export interface ShareRule { projects: 'alle' | 'auswahl' | 'keine'; ids: string[]; level: ShareLevel; /** Sieht die Limits meines Claude-Kontos. Fehlt = nur bei „alle“ */ limits?: boolean }
 
 export type PeerSystem = 'win32' | 'linux' | 'darwin';
 export interface PeerInfo {
@@ -274,9 +363,11 @@ export interface PeerInfo {
   proxyError?: Msg;
   share: ShareRule;
   /** Was sie mir zeigt; null, solange unbekannt */
-  granted: { projects: ShareRule['projects']; level: ShareLevel } | null;
+  granted: { projects: ShareRule['projects']; level: ShareLevel; /** Zeigt sie mir die Limits ihres Claude-Kontos? Fehlt = Sie kennt das noch nicht und zählt auch keinen Verbrauch */ limits?: boolean } | null;
   /** Sieht oder bedient gerade etwas auf diesem PC */
   watching: number;
+  /** Was ihre Werkbank über den Anfang hinaus kann, wie „can“ in docs/VERBINDUNGEN.md: plan = Zeitpläne und Weitermachen nach dem Limit. Fehlt = nicht verbunden oder zu alt */
+  can?: string[];
 }
 
 /** Eine Kopplung, die gerade läuft */

@@ -1,0 +1,8 @@
+/* Access texts of macOS in English. They apply to programs running in a Werkbank terminal, too. */
+"NSMicrophoneUsageDescription" = "A program in a Werkbank terminal wants to use the microphone, for example for voice input.";
+"NSAppleEventsUsageDescription" = "A program in a Werkbank terminal wants to control another app.";
+"NSDocumentsFolderUsageDescription" = "Werkbank and the programs in its terminals work with projects in your Documents folder.";
+"NSDesktopFolderUsageDescription" = "Werkbank and the programs in its terminals work with files on your Desktop.";
+"NSDownloadsFolderUsageDescription" = "Werkbank and the programs in its terminals work with files in your Downloads folder.";
+"NSRemovableVolumesUsageDescription" = "Werkbank and the programs in its terminals work with files on removable drives.";
+"NSNetworkVolumesUsageDescription" = "Werkbank and the programs in its terminals work with files on network drives.";

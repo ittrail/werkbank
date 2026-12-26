@@ -5,10 +5,11 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { after, before, test as run, type TestContext } from 'node:test';
 import { build } from 'esbuild';
+import { norm, projectRootFor } from '../src/shared/projects';
 import type { Kern } from '../src/kern/kern';
 import { bare } from '../src/shared/peer';
 import type { Result } from '../src/shared/api';
-import type { ShareRule } from '../src/shared/types';
+import type { AnswerHit, History, ShareRule } from '../src/shared/types';
 import { NODE } from './node';
 
 const OUT = path.join(import.meta.dirname, 'kernpaar'), HOME = path.join(OUT, 'heim'), PROJECT = path.join(HOME, 'Projekte', 'Leitstand'), ID = '11111111-2222-4333-8444-666666666666', windows = process.platform === 'win32';
@@ -31,7 +32,7 @@ interface Side { kern: Kern; out: Map<string, string>; /** Zu jedem Stück, wie 
 function side(name: string): Side {
   const s: Side = { kern: undefined!, out: new Map(), left: [], remotes: 0, toasts: [] };
   s.kern = createKern({
-    dir: path.join(OUT, name), version: '9.9.9', indexer: path.join(OUT, 'indexer.js'), terminalHost: () => nodeHost(path.join(OUT, 'terminal-host.js')),
+    dir: path.join(OUT, name), version: '9.9.9', indexer: path.join(OUT, 'indexer.js'), ...(name === 'buero' ? { counter: path.join(OUT, 'zaehler.js') } : {}), terminalHost: () => nodeHost(path.join(OUT, 'terminal-host.js')),
     encrypt: (x) => 'probe:' + Buffer.from(x).toString('base64'), decrypt: (x) => Buffer.from(x.slice(6), 'base64').toString(), trash: (f) => fs.promises.rm(f, { recursive: true }), thumb: async (f) => { await new Promise((r) => setTimeout(r, 5)); return typeof f === 'string' ? fs.readFileSync(f) : f; },
     languages: () => ['de-AT'], region: () => 'de-AT', attended: () => false, visible: () => false, resting: () => true, ...(name === 'buero' ? { dials: false } : {}),
     on: { termData: (id, d, left) => { if (d !== '\x1bc') s.left.push(left); s.out.set(id, (d === '\x1bc' ? '' : s.out.get(id) ?? '') + d); }, toast: (_k, m) => { s.toasts.push(m); }, remote: () => { s.remotes++; } },
@@ -43,7 +44,7 @@ let proxy: Awaited<ReturnType<typeof startProxy>>, office: Side, laptop: Side, f
 const peer = (s: Side) => s.kern.mixed().remote.peers[0], both = () => peer(office)?.status === 'verbunden' && peer(laptop)?.status === 'verbunden';
 before(async () => {
   await fs.promises.rm(OUT, { recursive: true, force: true });
-  await build({ entryPoints: ['src/kern/indexer.ts', 'src/kern/terminal-host.ts'], outdir: OUT, bundle: true, platform: 'node', format: 'cjs', target: 'node22', logLevel: 'warning', external: ['node-pty', 'koffi'] });
+  await build({ entryPoints: ['src/kern/indexer.ts', 'src/kern/zaehler.ts', 'src/kern/terminal-host.ts'], outdir: OUT, bundle: true, platform: 'node', format: 'cjs', target: 'node22', logLevel: 'warning', external: ['node-pty', 'koffi'] });
   const claude = path.join(HOME, '.claude'), pages = path.join(OUT, 'seiten'), timestamp = new Date().toISOString();
   for (const d of [PROJECT, pages, path.join(claude, 'sessions'), path.join(claude, 'projects', 'x')]) fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(HOME, '.zshrc'), ''); // sonst fragt zsh unter Linux beim ersten Start nach der Einrichtung und verschluckt das Getippte
@@ -102,6 +103,37 @@ test('Verlauf lesen und ein Terminal drüben bedienen', async () => {
   await until('beendet', () => office.kern.ptys.list().every((x) => x.exited));
 });
 
+test('Verbrauch und Limits von drüben: Das Notebook fragt, das Büro rechnet mit der Regel, die gerade gilt', async () => {
+  const id = peer(office).id, there = peer(laptop).id, now = Date.now(), dir = path.join(HOME, '.claude', 'projects', 'x'), share = (o: Partial<ShareRule>): unknown => office.kern.call('remoteUpdate', [id, { share: { ...ALL, ...o } }]);
+  const line = (key: string, cwd: string, out: number): string => JSON.stringify({ parentUuid: null, cwd, type: 'assistant', timestamp: new Date().toISOString(), message: { id: key, model: 'claude-opus-5-6', content: [], usage: { input_tokens: 1, output_tokens: out } } }) + '\n';
+  fs.appendFileSync(path.join(dir, `${ID}.jsonl`), line('m1', PROJECT, 30)); fs.mkdirSync(path.join(dir, ID, 'subagents'), { recursive: true }); fs.writeFileSync(path.join(dir, ID, 'subagents', 'agent-1.jsonl'), line('m2', PROJECT, 12)); fs.writeFileSync(path.join(dir, 'sonst.jsonl'), line('m3', path.join(HOME, 'Projekte', 'Anderes'), 500));
+  const usage = (s: Side, to: string): Promise<any> => s.kern.call('usage', [to, [now - 3_600_000 * 2, now + 3_600_000]]) as Promise<any>;
+  await until('gezählt', async () => (await usage(office, '')).bars[0]?.[0] === 542); assert.equal((await usage(laptop, '')).bars[0][0], 0, 'das Notebook zählt hier selbst nichts');
+  let u = await usage(laptop, there); assert.deepEqual([u.bars, u.ready], [[[542, 12, 3, 0, 0]], 1]); assert.deepEqual(u.projects.find((p: any) => p.id === far), { id: far, name: 'Leitstand', sum: [42, 12, 2, 0, 0] }); assert.ok(u.sessions.every((x: any) => x.id.startsWith(far.slice(0, far.indexOf('~') + 1))));
+  const report = path.join(OUT, 'buero', 'cache', 'limits', 'probe.json'); fs.writeFileSync(report, JSON.stringify({ session_id: ID, cost: { total_api_duration_ms: 5 }, rate_limits: { seven_day: { used_percentage: 21, resets_at: Math.floor(now / 1000) + 9999 } } }));
+  await until('Konto im Notebook', () => laptop.kern.mixed().accounts.length); assert.deepEqual(laptop.kern.mixed().accounts.map((a) => [a.on, a.limits.map((l) => [l.kind, l.used])]), [[[there], [['seven_day', 21]]]]); assert.equal(peer(laptop).granted!.limits, true);
+  try {
+    share({ projects: 'auswahl', ids: [bare(far)] }); await until('nur noch ein Projekt', () => peer(laptop).granted!.projects === 'auswahl'); await until('keine Limits mehr', () => !laptop.kern.mixed().accounts.length); assert.equal(peer(laptop).granted!.limits, false);
+    u = await usage(laptop, there); assert.deepEqual([u.bars[0], u.projects.map((p: any) => p.id)], [[42, 12, 2, 0, 0], [far]]);
+    // Ausgeblendet, und den Verlauf hat Claude Code schon gelöscht: Im Stand steht das Projekt nicht mehr, gezählt ist es noch, und hinaus darf es nicht
+    share({}); await until('wieder alles', () => peer(laptop).granted!.projects === 'alle'); const id = (p: string): string => norm(projectRootFor(p, office.kern.store.settings.roots)), gone = path.join(HOME, 'Projekte', 'Versteckt'), key = id(gone), db = office.kern.store.db.projects;
+    fs.mkdirSync(path.join(dir, 'weg', 'subagents'), { recursive: true }); fs.writeFileSync(path.join(dir, 'weg', 'subagents', 'agent-9.jsonl'), line('m9', gone, 1000));
+    await until('auch das gezählt', async () => (await usage(laptop, there)).bars[0][0] === 1542, 15_000); assert.ok(!office.kern.mixed().projects.some((p) => p.id === key));
+    db[key] = { hidden: true }; u = await usage(laptop, there); assert.equal(u.bars[0][0], id(path.join(HOME, 'Projekte', 'Anderes')) === key ? 42 : 542, 'liegt das andere im selben Projekt, fehlt es auch'); assert.equal((await usage(office, '')).bars[0][0], 1542); delete db[key];
+  } finally { share({}); await until('wieder alles', () => peer(laptop).granted!.projects === 'alle' && laptop.kern.mixed().accounts.length); }
+});
+
+test('Suche in Antworten: hier und drüben, mit dem Weg zur Stelle, und nur, was freigegeben ist', async () => {
+  const ask = (s: Side, q: string): Promise<AnswerHit[]> => s.kern.call('searchAnswers', [q]) as Promise<AnswerHit[]>, id = peer(office).id;
+  await until('im Index', async () => (await ask(office, 'alles BEREIT')).length); assert.equal(office.kern.mixed().answersReady, 1);
+  const [h] = await ask(laptop, 'alles bereit'); assert.deepEqual([bare(h.sessionId), h.text, h.exact], [ID, 'Alles bereit.', true]); assert.ok(h.sessionId.startsWith('@'));
+  const r = await laptop.kern.call('history', [h.sessionId, h.before]) as History; assert.ok(r.turns.some((x) => x.role === 'claude' && x.at === h.at));
+  // Wer weitertippt, bekommt auf die alte Frage nichts mehr
+  const [old, now] = await Promise.all([ask(office, 'alles'), ask(office, 'alles bereit')]); assert.deepEqual([old.length, now.length], [0, 1]);
+  try { office.kern.call('remoteUpdate', [id, { share: { ...ALL, projects: 'auswahl', ids: ['gibt es nicht'] } }]); await until('nichts mehr freigegeben', () => peer(laptop).granted!.projects === 'auswahl'); assert.deepEqual(await ask(laptop, 'alles bereit'), []); assert.equal((await ask(office, 'alles bereit')).length, 1); }
+  finally { office.kern.call('remoteUpdate', [id, { share: ALL }]); await until('wieder alles', () => peer(laptop).granted!.projects === 'alle' && laptop.kern.mixed().projects.some((p) => p.id === far)); }
+});
+
 test('Auftrag drüben abschicken: Endet die Freigabe zwischen Einfügen und Enter, bleibt das Enter aus, und so steht es in der Antwort', async () => {
   const t = office.kern.ptys.spawn({ kind: 'claude', file: NODE, args: ['-e', 'setInterval(() => {}, 1000)'], cwd: PROJECT, projectId: bare(far), sessionId: ID, ...SIZE }), out: string[] = [], write = office.kern.ptys.write;
   await until('Prozess', () => t.pid); const file = path.join(HOME, '.claude', 'sessions', `${t.pid}.json`), id = peer(office).id, sent = (): string[] => out.splice(0).map((d) => d.replace(/\x1b\[20[01]~/g, '|'));
@@ -114,6 +146,36 @@ test('Auftrag drüben abschicken: Endet die Freigabe zwischen Einfügen und Ente
     assert.equal(await r, 'pasted'); assert.deepEqual(sent(), ['|noch etwas|']); await assert.rejects(submit('x')); assert.deepEqual(sent(), []);
   } finally { office.kern.call('remoteUpdate', [id, { share: ALL }]); office.kern.ptys.write = write; office.kern.call('closeTerm', [t.id]); fs.rmSync(file, { force: true }); }
   await until('beendet', () => t.exited); await until('wieder arbeiten', () => peer(laptop)?.granted?.level === 'arbeiten');
+});
+
+test('Zwei Geräte an einer Sitzung: Eine Taste gilt nur der Frage, die ihr Gerät zeigt, nie der nächsten, die dort noch niemand gesehen hat', async () => {
+  // Das Terminal malt, was man ihm schickt; seine Eingaben hält der Test fest
+  const t = office.kern.ptys.spawn({ kind: 'claude', file: NODE, args: ['-e', 'process.stdin.setRawMode?.(true); process.stdin.on("data", (d) => process.stdout.write(String(d)))'], cwd: PROJECT, projectId: bare(far), sessionId: ID, ...SIZE }), out: string[] = [], write = office.kern.ptys.write;
+  await until('Prozess', () => t.pid); const file = path.join(HOME, '.claude', 'sessions', `${t.pid}.json`), id = far.slice(0, far.indexOf('~') + 1) + t.id, sent = (): string[] => out.splice(0), pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  let at = Date.now(); const says = (status: string): void => { at = Math.max(at + 1, Date.now()); fs.writeFileSync(file, JSON.stringify({ pid: t.pid, sessionId: ID, cwd: PROJECT, status, statusUpdatedAt: at, startedAt: t.startedAt })); };
+  const farKey = (x: string): void => { void laptop.kern.call('write', [id, x]); }, hereKey = (x: string): void => { void office.kern.call('write', [t.id, x]); };
+  const told = (): string[] => laptop.toasts.splice(0).map((m: any) => m.k), mark = (): string => (laptop.kern.hub as any).fars.values().next().value.client.readers.get(t.id)?.asks;
+  office.kern.ptys.write = (i, d, v) => { if (i === t.id) { out.push(d); (office.kern.ptys as any).ev.typed(t, v ?? ''); } else write.call(office.kern.ptys, i, d, v); };
+  // Gemalt wird am Zähler vorbei: Es ist die Ausgabe von Claude, keine Eingabe
+  const ask = async (x: string): Promise<void> => { says('waiting'); (office.kern.ptys as any).take((office.kern.ptys as any).terms.get(t.id), x); };
+  try {
+    says('busy'); void laptop.kern.call('viewing', [[id], '']); await until('sieht zu', () => peer(office).watching === 1); told();
+    // Solange nichts gefragt wird, tippt man wie immer
+    farKey('a'); await until('getippt', () => out.length); assert.deepEqual(sent(), ['a']);
+    // Eben aufgegangen: Wer da gerade tippt, hat die Frage nicht gelesen
+    await ask('Frage 1'); farKey('1'); await until('gemeldet', () => laptop.toasts.length); assert.deepEqual([sent(), told()], [[], ['remote.errTypedAsked']]);
+    const first = await until('Frage 1 steht da', mark); assert.match(laptop.out.get(id)!, /Frage 1$/); farKey('1'); await until('beantwortet', () => out.length); assert.deepEqual([sent(), mark()], [['1'], first], 'die eigene Taste entwertet nichts, sonst käme beim Tippen jedes zweite Zeichen zurück');
+    // Dieses Fenster antwortet zuerst, und Claude fragt gleich weiter: Die späte Taste vom anderen Gerät gälte Frage 2
+    await ask('Frage 2'); const second = await until('Frage 2 steht da', () => mark() !== first && mark()); hereKey('1'); assert.deepEqual(sent(), ['1']); farKey('1'); await until('gemeldet', () => laptop.toasts.length); assert.deepEqual([sent(), told()], [[], ['remote.errTypedAsked']]);
+    await ask('Frage 3'); farKey('\r'); await until('gemeldet', () => laptop.toasts.length); assert.deepEqual([sent(), told()], [[], ['remote.errTypedAsked']]);
+    // Und umgekehrt: Antwortet das andere Gerät, wartet dieses Fenster, bis die nächste Frage dasteht
+    await until('Frage 3 steht da', () => mark() && mark() !== second); farKey('2'); await until('beantwortet', () => out.length); assert.deepEqual(sent(), ['2']); await ask('Frage 4'); hereKey('1'); assert.deepEqual(sent(), []); await pause(400); hereKey('1'); assert.deepEqual(sent(), ['1']);
+    // Eben beantwortet, und Claude arbeitet: Die späte 1 stünde sonst am Anfang des nächsten Auftrags. Danach tippt man wieder wie immer
+    says('busy'); farKey('1'); await until('gemeldet', () => laptop.toasts.length); assert.deepEqual([sent(), told()], [[], ['remote.errTypedAsked']]); await until('drüben fragt nichts mehr', () => mark() === ''); farKey('weiter'); await until('getippt', () => out.length); assert.deepEqual(sent(), ['weiter']);
+    // Was das Terminal selbst antwortet, ist keine Eingabe
+    await ask('Frage 5'); farKey('\x1b[I'); await until('durchgelassen', () => out.length); assert.deepEqual([sent(), told()], [['\x1b[I'], []]);
+  } finally { void laptop.kern.call('viewing', [[], '']); office.kern.ptys.write = write; office.kern.call('closeTerm', [t.id]); fs.rmSync(file, { force: true }); }
+  await until('beendet', () => t.exited);
 });
 
 test('Sitzung drüben mit einer Nachricht wecken, die dort schon läuft: Sie kommt an, oder der Entwurf kommt zurück; steht sie schon im Eingabefeld, ist es kein Fehler', async () => {

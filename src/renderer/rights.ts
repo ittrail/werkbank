@@ -11,10 +11,12 @@ export interface Rights {
   may: boolean;
   /** Jetzt sofort starten, schreiben, ändern */
   work: boolean;
+  /** Dazu gehört, dass der andere PC Zeitpläne und das Weitermachen nach dem Limit schon kennt */
+  plan: boolean;
   /** Name des anderen PCs */
   pc: string;
 }
-const HERE: Rights = { far: false, online: true, may: true, work: true, pc: '' };
+const HERE: Rights = { far: false, online: true, may: true, work: true, plan: true, pc: '' };
 
 /** id: Kennung eines Projekts oder von etwas darin */
 export function rightsOf(id: string | undefined): Rights {
@@ -22,7 +24,7 @@ export function rightsOf(id: string | undefined): Rights {
   if (!key) return HERE;
   const peer = state.remote.peers.find((x) => peerKey(x.id) === key), level = state.projects.find((x) => peerOf(x.id) === key)?.level ?? peer?.granted?.level;
   const online = peer?.status === 'verbunden', may = level === 'arbeiten';
-  return { far: true, online, may, work: online && may, pc: peer?.name ?? t('remote.otherPc') };
+  return { far: true, online, may, work: online && may, plan: online && may && !!peer?.can?.includes('plan'), pc: peer?.name ?? t('remote.otherPc') };
 }
 /** Der Satz dazu, '' wenn alles geht */
 export const whyNot = (r: Rights): string => (!r.online ? t('remote.farAway', { name: r.pc }) : !r.work ? t('remote.farView', { name: r.pc }) : '');

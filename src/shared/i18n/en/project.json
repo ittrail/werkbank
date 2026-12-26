@@ -1,7 +1,11 @@
 {
   "gone": "This project no longer exists",
   "goneText": "It has no sessions left and wasn’t created by hand.",
-  "showFolder": "Show folder in Explorer",
+  "showFolder": {
+    "win32": "Show folder in Explorer",
+    "darwin": "Show folder in Finder",
+    "linux": "Show folder in file manager"
+  },
   "newAgent": "New agent",
   "sections": "Sections",
   "lastPrompt": "Last: {text}",
@@ -89,9 +93,12 @@
   "copyEmail": "Copy email address",
   "contactRemoved": "“{name}” removed",
   "meetingLink": "Existing recording",
+  "meetingLinkOnly": "Link a recording",
   "meetingRecord": "Start recording",
   "meetingsEmpty": "No meetings yet",
   "meetingsEmptyText": "Record sound, screen areas and screenshots, or just one of them. Afterwards you hand the notes over to an agent.",
+  "meetingsEmptyLink": "Werkbank can only record on Windows so far. If the folder of a recording is on this PC, link it. Then you can play it here and hand the notes over to an agent.",
+  "meetingsEmptyFar": "Werkbank can only record on Windows so far. Anything recorded on {name} shows up here by itself.",
   "videos": {
     "one": "{n} video",
     "other": "{n} videos"

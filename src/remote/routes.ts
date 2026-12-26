@@ -6,6 +6,9 @@ import type { Api } from '../shared/api';
 import type { ShareLevel } from '../shared/types';
 import { AREAS } from '../shared/i18n';
 import { bare, peerKey, peerOf, withPeer } from '../shared/peer';
+import { MAX_EDGES } from '../shared/verbrauch';
+import { MAX_PROMPT, TIME } from '../shared/plan';
+import { MOST, rank } from '../shared/suche';
 
 /** unbekannt = keine solche Methode; recht = Freigabe erlaubt es nicht; fremd = Kennung gehört nicht zum Freigegebenen; form = Typ oder Länge;
  *  ordner = außerhalb des Projekts; gemischt = Kennungen verschiedener PCs in einem Aufruf; antwort = die Gegenstelle antwortet Unsinn */
@@ -15,7 +18,7 @@ export class Refused extends Error { constructor(public reason: Reason) { super(
 /* ---------------------------------------------------------------- Formen */
 
 /** entry = irgendein entfernter Eintrag (undo); folder = Ordner, der vorne sagt, auf welchem PC er liegt; peer = ganze Kennung einer Gegenstelle */
-export type Kind = 'session' | 'project' | 'pty' | 'asset' | 'link' | 'site' | 'contact' | 'meeting' | 'app' | 'entry' | 'folder' | 'peer';
+export type Kind = 'session' | 'project' | 'pty' | 'asset' | 'link' | 'site' | 'contact' | 'meeting' | 'app' | 'plan' | 'entry' | 'folder' | 'peer';
 export type Shape = { opt?: true } & (
   | { t: 'id'; of: Kind; empty?: true }
   /** raw: Steuerzeichen bleiben, auch wenn es von drüben kommt. Nur für Inhalt, der gezeigt und nirgends eingefügt wird */
@@ -24,7 +27,8 @@ export type Shape = { opt?: true } & (
   | { t: 'flag' }
   /** Das erste gilt, wenn eine Gegenstelle etwas Unbekanntes schickt */
   | { t: 'one'; of: readonly string[] }
-  | { t: 'list'; of: Shape; max: number }
+  /** full: genau so viele, sonst passt es nicht */
+  | { t: 'list'; of: Shape; max: number; full?: true }
   | { t: 'obj' | 'result'; of: Record<string, Shape> }
   /** loose: „a.at/x“ ohne https:// ist erlaubt und wird ergänzt */
   | { t: 'url'; schemes: RegExp; empty?: true; loose?: true }
@@ -97,7 +101,8 @@ export function fit(s: Shape, v: unknown, f: Fit): unknown {
     case 'flag': return typeof v === 'boolean' ? v : bad(f, s.opt ? undefined : false);
     case 'one': return s.of.includes(v as string) ? v : bad(f, s.opt ? undefined : s.of[0]);
     case 'list': {
-      if (!Array.isArray(v)) return bad(f, s.opt ? undefined : []);
+      if (!Array.isArray(v)) return bad(f, s.opt || s.full ? undefined : []);
+      if (s.full && v.length !== s.max) return bad(f, undefined);
       if (v.length > s.max) bad(f, 0);
       const out: unknown[] = [];
       for (let i = 0; i < v.length && i < s.max; i++) { const x = fit(s.of, v[i], f); if (x !== undefined) out.push(x); }
@@ -145,7 +150,7 @@ interface Far {
   as?: 'datei' | 'zwischenablage' | 'explorer' | 'recorder' | 'fenster' | 'tunnel';
   /** verteilt: nur an die in den Argumenten genannten oder an alle verbundenen */
   to?: 'genannte' | 'alle';
-  join?: 'summe' | 'liste' | 'neueste';
+  join?: 'summe' | 'liste' | 'neueste' | 'beste';
   /** Ansichtssache: Diese Felder des zweiten Arguments bleiben auch bei entfernten Projekten hier */
   view?: string[];
   /** Entfernt den Eintrag aus dem ersten Argument so, dass undo ihn zurückholt */
@@ -158,7 +163,10 @@ type RouteOf<K extends keyof Api> = K extends `on${string}` ? { kind: 'ereignis'
 
 const event = { kind: 'ereignis' } as const, local = { kind: 'lokal' } as const;
 const look = { kind: 'fern', right: 'lesen' } as const, work = { kind: 'fern', right: 'arbeiten' } as const, special = { kind: 'besonders' } as const;
-const size = { cols: int(2, 2000), rows: int(2, 2000) }, prompt = opt(text(1_000_000)), LONG: Shape = { t: 'text', max: 4_000_000, raw: true };
+const size = { cols: int(2, 2000), rows: int(2, 2000) }, prompt = opt(text(MAX_PROMPT)), LONG: Shape = { t: 'text', max: 4_000_000, raw: true };
+const TOKENS: Shape = { t: 'list', of: int(0, 1e15), max: 5, full: true };
+/** Wann ein Plan läuft. Unbekanntes von einer neueren Werkbank wird „einmal“, und wann es wirklich so weit ist, sagt next */
+export const WHEN = { time: text(5, TIME), repeat: one('einmal', 'taeglich', 'werktags', 'woechentlich'), days: list(int(1, 7), 7) };
 export const TERM = obj({ id: id('pty'), kind: one('shell', 'claude'), sessionId: maybe('session'), projectId: id('project'), name: text(1000), icon: text(8), exited: flag });
 export const EXIT = obj({ ptyId: id('pty'), sessionId: maybe('session'), code: int(-(2 ** 32), 2 ** 32), early: flag });
 
@@ -176,19 +184,30 @@ export const ROUTES = {
   // Unbekanntes gilt als „nicht abgeschickt“
   submit: { ...work, args: [id('pty'), text(2_000_000)], result: one('pasted', 'sent') },
   resize: { ...work, args: [id('pty'), int(0, 2000), int(0, 2000)] },
-  replay: { ...look, args: [id('pty')], result: LONG }, firstLook: local, windowsBuild: local,
+  replay: { ...look, args: [id('pty')], result: LONG }, firstLook: local, windowsBuild: local, system: local,
   closeTerm: { ...work, args: [id('pty')] },
   // An alle, damit auch die Gegenstelle davon erfährt, deren Terminal gerade verdeckt wurde
   viewing: { kind: 'verteilt', right: 'lesen', to: 'alle', args: [list(id('pty'), 200), maybe('session')] },
 
   history: { ...look, args: [id('session'), opt(int(0, 2 ** 50))], result: obj({ turns: list(obj({ role: one('claude', 'du'), text: LONG, at: time, tools: opt(int(0, 1e6)), images: opt(int(0, 1e4)) }), 20_000), before: int(0, 2 ** 50) }) },
   search: { kind: 'verteilt', right: 'lesen', to: 'alle', join: 'neueste', args: [text(1000)], result: list(obj({ sessionId: id('session'), text: text(500), at: time }), 200) },
+  // Eine ältere Werkbank kennt das nicht und antwortet 404: Ihre Treffer fehlen dann, ohne Meldung
+  searchAnswers: { kind: 'verteilt', right: 'lesen', to: 'alle', join: 'beste', args: [text(1000)], result: list(obj({ sessionId: id('session'), text: text(500), at: time, before: int(0, 2 ** 50), exact: opt(flag) }), MOST) },
+  usage: { ...look, args: [maybe('peer'), list(time, MAX_EDGES)], result: obj({
+    since: time, ready: num(0, 1), bars: list(TOKENS, MAX_EDGES), projects: list(obj({ id: maybe('project'), name: text(200), sum: TOKENS }), 3000),
+    sessions: list(obj({ id: id('session'), projectId: maybe('project'), title: text(1000), sum: TOKENS }), 100), models: list(obj({ model: text(100), sum: TOKENS }), 100),
+  }) },
   seen: { ...work, args: [id('session')] }, // nimmt der Gegenstelle ihren Hinweis weg, also mehr als ansehen
   setKeep: { ...work, args: [id('session'), flag] },
+  setGoOn: { ...work, args: [id('session'), flag], result: result() },
   moveSession: { ...work, args: [id('session'), id('project')] },
   hideSession: { ...work, removes: true, args: [id('session')] },
   undo: { ...work, args: [id('entry')] },
   dismissLost: local, dismissTrouble: local, badge: local,
+
+  savePlan: { ...work, args: [obj({ id: opt(id('plan')), projectId: id('project'), title: text(200), prompt: text(MAX_PROMPT), ...WHEN, days: opt(WHEN.days), date: opt(text(10)), on: flag })], result: result({ id: id('plan') }) },
+  setPlan: { ...work, args: [id('plan'), flag], result: result() },
+  removePlan: { ...work, removes: true, args: [id('plan')] },
 
   createProject: { ...work, args: [obj({ name: text(200), root: id('folder') })], result: id('project') },
   updateProject: { ...work, view: ['hue', 'pinned', 'hidden'], args: [id('project'), obj({ name: opt(text(200)), dirs: opt(list(PATH, 100)) })] },
@@ -289,6 +308,7 @@ export function merge(method: string, results: readonly { peer: string; value: u
   const good = all.filter((x) => x !== undefined && x !== null); // Eine Gegenstelle, die Unsinn schickt, verdirbt nicht die Antwort der anderen
   if (r.join === 'summe') return (good as number[]).reduce((a, b) => a + b, 0);
   if (r.join === 'liste') return good.flat();
+  if (r.join === 'beste') return good.length < 2 ? good[0] ?? [] : (good.flat() as { at: number; exact?: true }[]).sort((a, b) => rank(b) - rank(a)).slice(0, MOST);
   if (r.join === 'neueste') return good.length < 2 ? good[0] ?? [] : (good.flat() as { at: number }[]).sort((a, b) => b.at - a.at).slice(0, 80);
   return undefined;
 }

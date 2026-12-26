@@ -1,12 +1,17 @@
 {
   "title": "Jump to",
   "search": "Search",
-  "placeholder": "Session, project or something you once wrote",
+  "placeholder": "Session, project or anything you or Claude wrote",
   "results": "Results",
-  "none": "Nothing found. The search covers names, projects and all your prompts.",
+  "none": "Nothing found. This searches names, projects, your prompts and Claude’s answers.",
   "open": "{key} open",
   "openBeside": "{key} open alongside",
   "close": "{key} close",
   "peek": "Last exchange",
-  "peekEmpty": "Nothing written yet."
+  "peekEmpty": "Nothing written yet.",
+  "places": "Sessions and projects",
+  "answers": "In Claude’s answers",
+  "showAll": "Show all {n} results",
+  "reading": "Claude’s answers are still being read, {n} % can be searched.",
+  "peekAnswer": "Where it was found"
 }

@@ -4,7 +4,7 @@
   "none": "No matches",
   "earlier": "Load earlier",
   "earlierTip": "Only the loaded part of the history has been searched",
-  "previous": "Earlier match (Enter)",
-  "next": "Later match (Shift+Enter)",
+  "previous": "Earlier match ({keys})",
+  "next": "Later match ({keys})",
   "close": "Close search (Esc)"
 }

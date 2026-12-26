@@ -1,12 +1,17 @@
 {
   "title": "Springe zu",
   "search": "Suchen",
-  "placeholder": "Sitzung, Projekt oder etwas, das du einmal geschrieben hast",
+  "placeholder": "Sitzung, Projekt oder etwas, das du oder Claude geschrieben habt",
   "results": "Treffer",
-  "none": "Nichts gefunden. Durchsucht werden Namen, Projekte und alle deine Prompts.",
+  "none": "Nichts gefunden. Durchsucht werden Namen, Projekte, deine Prompts und Claudes Antworten.",
   "open": "{key} öffnen",
   "openBeside": "{key} daneben öffnen",
   "close": "{key} schließen",
   "peek": "Letzter Austausch",
-  "peekEmpty": "Noch nichts geschrieben."
+  "peekEmpty": "Noch nichts geschrieben.",
+  "places": "Sitzungen und Projekte",
+  "answers": "In Claudes Antworten",
+  "showAll": "Alle {n} Treffer zeigen",
+  "reading": "Claudes Antworten werden noch eingelesen, {n} % sind durchsuchbar.",
+  "peekAnswer": "Fundstelle"
 }

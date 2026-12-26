@@ -24,8 +24,9 @@ const MAKE: { [K in Kind | 'script']?: (p: string, at: number, r: (n: number) =>
   app: (projectId) => ({ id: String(3000 + ++serial % 60000), projectId, port: 3000 + (serial % 60000), url: `http://localhost:${3000 + (serial % 60000)}/`, title: 'App', process: 'node.exe', pid: 5 }),
   script: (projectId) => ({ projectId, dir: `${projectId}\\${++serial}`, name: 'dev', command: 'npm run dev' }),
   meeting: (projectId, at) => ({ id: `${projectId}\\m${++serial}`, projectId, name: `Meeting ${serial}`, dir: `C:\\m${serial}`, at, durationS: 5.5, audio: [{ kind: 'mic', file: 'a_mic.mp3', offsetS: 0.2 }], videos: [], shots: [{ id: '1', file: 'screenshots/1.png', annotated: '', t: 3, description: '' }], attention: [], transcript: '', linked: true }),
+  plan: (projectId, at, r) => ({ id: `z${++serial}`, projectId, title: `Plan ${r(99)}`, prompt: 'Lies die Zahlen\nund prüfe sie', time: '07:30', repeat: 'woechentlich', days: [1, 1 + r(6)], date: '', on: !!r(4), next: at, runs: r(2) ? [{ at: at - 9, result: 'gestartet', sessionId: 's1' }, { at: at - 99, result: 'fehlgeschlagen', why: { k: 'plan.failed', p: { title: 'x' } } }] : [] }),
 };
-const KIND = { sessions: 'session', assets: 'asset', links: 'link', sitebin: 'site', contacts: 'contact', apps: 'app', scripts: 'script', meetings: 'meeting' } as const;
+const KIND = { sessions: 'session', assets: 'asset', links: 'link', sitebin: 'site', contacts: 'contact', apps: 'app', scripts: 'script', meetings: 'meeting', plans: 'plan' } as const;
 function world(projects: number, n: Partial<Record<keyof typeof KIND, number>>, r: (n: number) => number): State {
   const s = blank() as any;
   s.projects = Array.from({ length: projects }, (_, i) => P(i, T0 - i * 1000));
@@ -38,7 +39,7 @@ const ALL: ShareRule = { projects: 'alle', ids: [], level: 'arbeiten' };
 test('Zufällige Folgen: Unterschied und Anwenden ergeben immer genau den Stand samt Reihenfolge', () => {
   for (let seed = 1; seed <= 25; seed++) {
     const r = dice(seed), diff = createDiffer(), n = 3 + r(25);
-    let from = world(3 + r(5), { sessions: n, assets: n, links: n, sitebin: 4, contacts: 4, apps: 4, scripts: 4, meetings: 4 }, r) as any, there = blank();
+    let from = world(3 + r(5), { sessions: n, assets: n, links: n, sitebin: 4, contacts: 4, apps: 4, scripts: 4, meetings: 4, plans: 4 }, r) as any, there = blank();
     for (let step = 0; step < 30; step++) {
       const d = diff(from as State), sent = d && wire(d);
       assert.ok(step || d);
@@ -159,7 +160,7 @@ test('Mischen: Nur ansehen nimmt den Sitzungen ihr „braucht mich“, sonst feh
 
 function make(s: Shape, ids: (of: Kind) => string): unknown {
   switch (s.t) {
-    case 'id': return ids(s.of); case 'text': return 'text'; case 'num': return Math.max(s.min, 2); case 'flag': return true; case 'one': return s.of[0]; case 'list': return [make(s.of, ids)]; case 'url': return 'https://a.at/'; case 'file': case 'rel': return 'a.txt'; case 'msg': return 'x';
+    case 'id': return ids(s.of); case 'text': return s.re ? '07:30' : 'text'; case 'num': return Math.min(s.max, Math.max(s.min, 2)); case 'flag': return true; case 'one': return s.of[0]; case 'list': return Array.from({ length: s.full ? s.max : 1 }, () => make(s.of, ids)); case 'url': return 'https://a.at/'; case 'file': case 'rel': return 'a.txt'; case 'msg': return 'x';
     case 'obj': return Object.fromEntries(Object.entries(s.of).map(([k, x]) => [k, make(x, ids)])); case 'result': return { ok: true, ...Object.fromEntries(Object.entries(s.of).map(([k, x]) => [k, make(x, ids)])) };
   }
 }
@@ -170,6 +171,7 @@ test('Jede Methode: Was mit Kurznamen hineingeht, kommt drüben nackt an und mit
     if (!r.args) { if (r.kind === 'ereignis') assert.throws(() => split(m, []), Refused); else assert.deepEqual(split(m, ['@aaaaaaaaaa~x']), [{ peer: '', args: ['@aaaaaaaaaa~x'] }]); continue; }
     const far = r.args.map((s) => make(s, (of) => (of === 'peer' ? ID(of) : withPeer(KA, ID(of))))), near = r.args.map((s) => make(s, ID)) as any[], hasId = r.args.some((s) => JSON.stringify(s).includes('"id"'));
     if (m === 'folders') delete near[0].peerId; // sagt nur hier, wohin es geht
+    if (m === 'usage') near[0] = ''; // ebenso: Dort heißt es „dieser PC“
     assert.deepEqual(split(m, near), [{ peer: '', args: near }], `${m}: Eigenes bleibt hier und unberührt`);
     const calls = split(m, far, [KA]), there = calls.find((c) => c.peer === KA);
     assert.ok(there, m); assert.deepEqual(there.args, near, m); if (hasId) assert.deepEqual(peersIn(m, far), [KA], m);

@@ -51,6 +51,15 @@ test('Eine heile Datei bleibt, wie sie ist: keine Kopie, kein Hinweis, auch mit 
   assert.equal(store(folder()).isNew, true);
 });
 
+test('Ohne Rückfrage startet Claude nur bei dem, der es schon so hatte: neu und nach einem Schaden fragt es', () => {
+  const file = (dir: string): string => path.join(dir, 'werkbank.json'), args = (dir: string): string => { const s = store(dir), a = s.settings.claudeArgs; s.save(); s.close(); return a; };
+  const fresh = folder(); assert.deepEqual([args(fresh), args(fresh)], ['', ''], 'neu, und beim zweiten Start auch');
+  // Bis 1.2.1 stand die Vorgabe nirgends: Eine Datei ohne den Eintrag ist von dort
+  const old = folder(); fs.writeFileSync(file(old), JSON.stringify(DB)); assert.deepEqual([args(old), args(old)], ['--dangerously-skip-permissions', '--dangerously-skip-permissions']);
+  for (const own of ['', '--model opus']) { const dir = folder(); fs.writeFileSync(file(dir), JSON.stringify({ ...DB, settings: { claudeArgs: own } })); assert.equal(args(dir), own); }
+  const torn = folder(); fs.writeFileSync(file(torn), '{"projects":{},"settings":{"claudeArgs":""'); assert.deepEqual([args(torn), args(torn)], ['', ''], 'nach einem Schaden nicht von selbst freier als vorher');
+});
+
 test('Abgerissen an jeder Stelle: Was davor ganz war, ist noch da, und das Original liegt daneben', () => {
   const text = JSON.stringify(DB, null, 1), names = Object.keys(PROJECTS);
   for (let cut = 0; cut < text.length - 1; cut += 3) {
@@ -68,7 +77,7 @@ test('Abgerissen an jeder Stelle: Was davor ganz war, ist noch da, und das Origi
 test('Falscher Inhalt hält nichts auf, und beschädigt heißt, was nicht zu deuten war', () => {
   for (const text of ['', 'null', '[]', '5', '\0\0\0\0', '{"settings":null', '<html>', '{"projects":[]}', '{"projects":7,"keep":{"s":true}}']) {
     const dir = folder(); fs.writeFileSync(path.join(dir, 'werkbank.json'), text);
-    const s = store(dir); assert.deepEqual([s.db.projects, s.db.settings, Array.isArray(s.db.contacts), copies(dir).length], [{}, {}, true, 1], text); assert.ok(s.settings.fontSize);
+    const s = store(dir); assert.deepEqual([s.db.projects, s.db.settings, Array.isArray(s.db.contacts), copies(dir).length], [{}, s.disk.lost.has('settings') ? { claudeArgs: '' } : {}, true, 1], text); assert.ok(s.settings.fontSize);
     if (text.includes('"s"')) assert.deepEqual([s.db.keep, [...s.disk.lost]], [{ s: true }, ['projects']]);
   }
   // Ein leeres Feld ist nur leer: Nichts fehlt, also auch kein Hinweis

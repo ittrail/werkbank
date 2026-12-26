@@ -25,7 +25,14 @@ export async function player() {
         frames.push({ n: Array.from({ length: 10 }, (_, i) => (at((i + 0.5) / 10, 0.25)[0] > 127 ? 1 : 0)).reduce((a, b) => a * 2 + b, 0), colors: points.map(([x, y]) => at(x, y)) });
       }
       return { w, h, duration: v.duration, frames };
-    }, { url: pathToFileURL(file).href, times, points, fill }),
+    }, { url: pathToFileURL(file).href + '?' + Math.random(), times, points, fill }),
+    /** Eine Tonspur: Länge (s) und wann ein Ton mit 1 kHz beginnt (ms) */
+    listen: (file) => page.evaluate(async (url) => {
+      const a = new Audio(), known = new Promise((ok, no) => { a.onloadedmetadata = () => ok(a.duration); a.onerror = () => no(new Error(`Chromium: ${a.error?.message}`)); }); a.src = url;
+      const duration = await known, d = (await new OfflineAudioContext(1, 48, 48000).decodeAudioData(await (await fetch(url)).arrayBuffer())).getChannelData(0), tones = []; let on = false;
+      for (let i = 0; i + 48 <= d.length; i += 48) { let p = 0; for (let k = i; k < i + 48; k++) p += d[k] ** 2; p = Math.sqrt(p / 48); if (!on && p > 0.07) { on = true; tones.push(i / 48); } else if (on && p < 0.02) on = false; }
+      return { duration, tones };
+    }, pathToFileURL(file).href + '?' + Math.random()),
     async close() { await app.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); },
   };
 }

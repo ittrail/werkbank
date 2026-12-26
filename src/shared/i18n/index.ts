@@ -4,6 +4,8 @@
  */
 import * as de from './de';
 import * as en from './en';
+import { getSystem } from '../tasten';
+import type { PeerSystem } from '../types';
 
 type Tables = typeof de;
 type Area = keyof Tables;
@@ -16,6 +18,8 @@ export interface Text { k: Key; p?: Params }
 export type Msg = Text | string;
 /** Mehrzahl je nach Sprache: one/other genügt für Deutsch und Englisch, andere brauchen auch few und many */
 type Plural = Partial<Record<Intl.LDMLPluralRule, string>> & { other: string };
+/** Heißt etwas je Betriebssystem anders, steht statt des Textes { win32, darwin, linux } da. Es gilt das System dessen, der liest; jede Fassung darf selbst eine Mehrzahl haben */
+type PerSystem = Record<PeerSystem, string | Plural>;
 
 const TABLES = { de, en } satisfies Record<string, Record<Area, Record<string, unknown>>>;
 export type Lang = keyof typeof TABLES;
@@ -44,8 +48,9 @@ export const num = (n: number): string => numbers.format(n);
 
 /** Der rohe Baustein mit {platzhaltern}; `n` bestimmt die Mehrzahl. */
 export function raw(k: Key, p?: Params, l: Lang = lang): string {
-  const i = k.indexOf('.'), v = (TABLES[l] as any)[k.slice(0, i)]?.[k.slice(i + 1)] as string | Plural | undefined;
-  if (v === undefined) return k;
+  const i = k.indexOf('.'), x = (TABLES[l] as any)[k.slice(0, i)]?.[k.slice(i + 1)] as string | Plural | PerSystem | undefined;
+  if (x === undefined) return k;
+  const v = typeof x === 'object' && 'win32' in x ? x[getSystem()] : x;
   return typeof v === 'string' ? v : v[rules.select(Number(p?.n ?? 0))] ?? v.other;
 }
 /** Text in der eingestellten Sprache. Zahlen werden passend geschrieben. Nie beim Laden eines Moduls aufrufen, sonst bleibt die alte Sprache stehen. */

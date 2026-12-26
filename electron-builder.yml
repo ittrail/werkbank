@@ -1,20 +1,27 @@
 # Baut release/Werkbank-Setup-<Version>.exe: Installation nur für den angemeldeten Benutzer, ohne Administratorrechte.
+# Die Pakete für macOS und Linux bauen scripts/paket-mac.sh und scripts/paket-linux.sh mit derselben Datei.
 appId: at.ittrail.werkbank
 productName: Werkbank
 copyright: Copyright (c) 2026 IT-Trail GmbH, MIT
 directories:
   output: release
   buildResources: assets
-electronDist: node_modules/electron/dist # kommt ganz ins Paket, files gilt dafür nicht: debug.log daraus löscht probe-paket.cjs
 publish: null # sonst liest electron-builder das GitHub-Repo aus package.json und legt Dateien für ein Aktualisieren an, das es hier nicht gibt
-npmRebuild: false # node-pty und koffi bringen fertige N-API-Module mit
+# Kein electronDist hier: node_modules/electron/dist passt nur zum eigenen System. „npm run paket“ gibt es für Windows mit,
+# für macOS und Linux löst electron-builder genau die Electron-Fassung aus package-lock.json selbst auf.
+npmRebuild: false # node-pty und koffi bringen fertige N-API-Module mit, für Linux baut paket-linux.sh node-pty selbst
 files:
   - dist/**
   - "!dist/**/*.map"
   - assets/**
+  - "!assets/{mac,linux}{,/**}" # Symbole und Beigaben der Pakete, die App liest sie nicht
+  - "!assets/{werkbank.icns,entitlements.mac.plist}"
   - package.json
   - "!node_modules/node-pty/{deps,src,third_party,scripts,typings}/**"
-  - "!node_modules/node-pty/prebuilds/{darwin-arm64,darwin-x64,win32-arm64}/**"
+  # Nur die fertigen Dateien des eigenen Systems. Für Linux legt paket-linux.sh das selbst übersetzte pty.node dorthin.
+  # Listen „files“ unter win, mac und linux brauchen ein Muster ohne „!“: Sonst packt electron-builder den ganzen Ordner
+  # ein. Die Prüfung nach dem Packen merkt das.
+  - "!node_modules/node-pty/prebuilds/!(${platform}-${arch})/**"
   - "!node_modules/koffi/{doc,vendor}/**"
   - "!node_modules/node-addon-api/**"
   - "!**/*.pdb"
@@ -24,18 +31,18 @@ asarUnpack:
   - node_modules/koffi/**
   - node_modules/@koromix/**
 electronLanguages: [de, en-GB, en-US] # je Sprache aus src/shared/i18n die passenden
-extraResources:
-  - from: build/recorder/aufnahme
-    to: recorder
-extraFiles: # neben Werkbank.exe, wo auch Electron und Chromium ihre Lizenzen ablegen
-  - from: LICENSE
-    to: LICENSE.txt
-  - THIRD-PARTY-NOTICES.md
-  - from: build/LIZENZEN.txt # alle Texte, von scripts/lizenzen.mjs
-    to: LIZENZEN.txt
 win:
   target: nsis
   icon: assets/werkbank.ico
+  extraResources: # den Recorder gibt es nur unter Windows
+    - from: build/recorder/aufnahme
+      to: recorder
+  extraFiles: # neben dem Programm, wo auch Electron und Chromium ihre Lizenzen ablegen
+    - from: LICENSE
+      to: LICENSE.txt
+    - THIRD-PARTY-NOTICES.md
+    - from: build/LIZENZEN.txt # alle Texte, von scripts/lizenzen.mjs
+      to: LIZENZEN.txt
   signExts: [.exe, .dll, .node, .pyd]
   signtoolOptions:
     sign: scripts/signieren.cjs # nur mit den Angaben für Azure in der Umgebung, sonst unsigniert
@@ -51,4 +58,89 @@ nsis:
   runAfterFinish: false
   deleteAppDataOnUninstall: false
   artifactName: Werkbank-Setup-${version}.${ext}
+mac:
+  target: dmg
+  icon: assets/werkbank.icns
+  category: public.app-category.developer-tools
+  # electron-builder signiert nicht (CSC_LINK schriebe das Passwort in die Ausgabe): paket-mac.sh signiert danach mit
+  # codesign, mit gehärteter Laufzeit und assets/entitlements.mac.plist
+  identity: null
+  notarize: false
+  artifactName: Werkbank-${version}-${arch}.${ext}
+  protocols:
+    - name: Werkbank
+      schemes: [werkbank]
+  files: # siehe oben. koffi braucht nur Windows
+    - package.json
+    - "!node_modules/{koffi,@koromix}{,/**}"
+  extraResources: # die Zugriffstexte je Sprache, Deutsch und Englisch
+    - from: assets/mac
+      to: .
+    - from: LICENSE
+      to: LICENSE.txt
+    - THIRD-PARTY-NOTICES.md
+    - from: build/LIZENZEN.txt # alle Texte, von scripts/lizenzen.mjs
+      to: LIZENZEN.txt
+  extendInfo:
+    LSAppNapIsDisabled: true # Agents arbeiten auch bei geschlossenem Fenster in vollem Tempo weiter
+    # Programme im Terminal laufen unter dem Namen der App: Ohne diese Texte verweigert macOS ihnen den Zugriff, ohne zu fragen
+    NSMicrophoneUsageDescription: A program in a Werkbank terminal wants to use the microphone, for example for voice input.
+    NSAppleEventsUsageDescription: A program in a Werkbank terminal wants to control another app.
+    NSDocumentsFolderUsageDescription: Werkbank and the programs in its terminals work with projects in your Documents folder.
+    NSDesktopFolderUsageDescription: Werkbank and the programs in its terminals work with files on your Desktop.
+    NSDownloadsFolderUsageDescription: Werkbank and the programs in its terminals work with files in your Downloads folder.
+    NSRemovableVolumesUsageDescription: Werkbank and the programs in its terminals work with files on removable drives.
+    NSNetworkVolumesUsageDescription: Werkbank and the programs in its terminals work with files on network drives.
+    # Was Electron vorsorglich mitbringt und hier niemand braucht
+    NSCameraUsageDescription: null
+    NSBluetoothAlwaysUsageDescription: null
+    NSBluetoothPeripheralUsageDescription: null
+    NSAudioCaptureUsageDescription: null
+dmg:
+  sign: false # signiert, beglaubigt und geheftet wird in paket-mac.sh
+  writeUpdateInfo: false
+linux:
+  target: [deb, rpm, AppImage]
+  extraFiles: # neben dem Programm, wo auch Electron und Chromium ihre Lizenzen ablegen
+    - from: LICENSE
+      to: LICENSE.txt
+    - THIRD-PARTY-NOTICES.md
+    - from: build/LIZENZEN.txt # alle Texte, von scripts/lizenzen.mjs
+      to: LIZENZEN.txt
+  icon: assets/linux
+  # Nicht „werkbank“: So heißt der Befehl des Dienstes (Paket werkbank-dienst), beide sollen nebeneinander installiert sein können
+  executableName: werkbank-app
+  syncDesktopName: true
+  category: Development
+  maintainer: IT-Trail GmbH
+  vendor: IT-Trail GmbH
+  synopsis: Command centre for many parallel Claude Code projects
+  description: Local command centre for many parallel Claude Code projects
+  protocols:
+    - name: Werkbank
+      schemes: [werkbank]
+  files: # siehe oben. koffi braucht nur Windows
+    - package.json
+    - "!node_modules/{koffi,@koromix}{,/**}"
+  desktop:
+    entry:
+      Name: Werkbank
+      StartupWMClass: werkbank-app
+      Comment[de]: Lokale Kommandozentrale für viele parallele Claude-Code-Projekte
+deb:
+  packageName: werkbank
+  artifactName: werkbank_${version}_${arch}.${ext}
+  depends: [libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0, libuuid1, libsecret-1-0, libgbm1, libasound2t64 | libasound2]
+  recommends: [git, libayatana-appindicator3-1] # das zweite für das Symbol in der Leiste
+rpm:
+  packageName: werkbank
+  artifactName: werkbank-${version}.${arch}.${ext}
+  fpm: [--directories=/opt/Werkbank] # sonst bleiben nach dem Entfernen leere Ordner zurück
+  depends: [gtk3, libnotify, nss, libXScrnSaver, libXtst, xdg-utils, at-spi2-core, libuuid, libsecret, mesa-libgbm, alsa-lib]
+appImage:
+  artifactName: Werkbank-${version}-${arch}.${ext}
+  # Leer statt der Vorgabe --no-sandbox: Der Sandkasten bleibt an (docs/FENSTER.md). Dazu legt probe-paket.cjs ein eigenes AppRun bei.
+  executableArgs: []
+toolsets:
+  appimage: 1.0.3 # Laufzeit ohne libfuse2, das es ab Ubuntu 24.04 nicht mehr gibt
 afterPack: scripts/probe-paket.cjs

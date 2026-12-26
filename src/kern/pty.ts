@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { FromHost, ToHost } from './terminal-host';
 import type { HostProcess } from './umgebung';
 import { cleanEnv } from '../shared/env';
+import { ITSELF } from '../shared/terminal';
 import { system } from './system';
 import { TitleScanner, splitTitle } from '../shared/title';
 import { t as text } from '../shared/i18n';
@@ -45,6 +46,8 @@ export interface PtyEvents {
   change(term: Term): void;
   /** Größe oder Bestimmer haben gewechselt */
   size(term: Term): void;
+  /** Gleich geht eine Eingabe hinein, die ein Mensch gemacht hat */
+  typed(term: Term, viewer: string): void;
 }
 
 export class PtyManager {
@@ -117,6 +120,7 @@ export class PtyManager {
       if (/[\r\x03\x15]/.test(data) && !data.startsWith('\x1b')) t.draft = false;
       else if (/[^\x00-\x1f\x7f]/.test(data.replace(/\x1b\[[0-9;?]*[A-Za-z~]/g, ''))) t.draft = true;
     }
+    if (!ITSELF.test(data)) this.ev.typed(t, viewer);
     this.tell(t, { op: 'write', data });
   }
 

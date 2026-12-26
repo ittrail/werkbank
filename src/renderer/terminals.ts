@@ -5,12 +5,14 @@ import { WebglAddon } from '@xterm/addon-webgl';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { SearchAddon } from '@xterm/addon-search';
-import { api, state } from './store';
+import { t as text } from '../shared/i18n';
+import { api, showMenu, state } from './store';
 import { openUrl } from './dock-api';
 import { quote } from './format';
 import { WINDOWS_11 } from '../shared/env';
 import { peerKey, peerOf } from '../shared/peer';
 import { mend, wire } from './xterm';
+import { isMac, isWindows } from './system';
 
 export interface LiveTerm {
   ptyId: string; projectId: string; term: Terminal; fit: FitAddon; find: SearchAddon; el: HTMLDivElement;
@@ -45,12 +47,16 @@ function windowsPty(ptyId: string): { backend?: 'conpty'; buildNumber?: number }
   const buildNumber = !key ? api.windowsBuild() : far === 'win32' ? WINDOWS_11 : 0;
   return buildNumber ? { backend: 'conpty', buildNumber } : {};
 }
+/** Außerhalb von Windows die mitgebrachte Schrift aus styles.css */
+const fontFamily = (): string => (isWindows() ? '"Cascadia Mono", "Cascadia Code", Consolas, "Segoe UI Symbol", monospace' : getComputedStyle(document.documentElement).getPropertyValue('--mono').trim());
 export function getTerm(ptyId: string, projectId: string): LiveTerm {
   const have = terms.get(ptyId);
   if (have) { have.projectId = projectId || have.projectId; return have; }
   const term = new Terminal({
-    allowProposedApi: true, fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, "Segoe UI Symbol", monospace', fontSize: state.settings.fontSize, lineHeight: 1.15, scrollback: 12000,
+    allowProposedApi: true, fontFamily: fontFamily(), fontSize: state.settings.fontSize, lineHeight: 1.15, scrollback: 12000,
     cursorBlink: true, theme: TERM_THEME, minimumContrastRatio: 4.5, windowsPty: windowsPty(ptyId),
+    // Mit der Wahltaste schreibt man am Mac @ [ ] { } | \ ~, sie ist also nicht Meta. Wertet ein Programm die Maus selbst aus, lässt sich mit ihr trotzdem markieren, wie anderswo mit Umschalt
+    macOptionIsMeta: false, macOptionClickForcesSelection: true,
     linkHandler: { activate: (_e, uri) => openUrl(t.projectId, uri) },
   });
   const el = document.createElement('div');
@@ -65,18 +71,32 @@ export function getTerm(ptyId: string, projectId: string): LiveTerm {
   // Wer hineinklickt, übernimmt die Größe
   el.addEventListener('mousedown', () => { if (t.sizedBy) api.write(ptyId, ''); }, true);
   term.attachCustomKeyEventHandler((e) => keys(t, e));
-  el.addEventListener('contextmenu', (e) => { e.preventDefault(); if (term.hasSelection()) { api.copy(term.getSelection()); term.clearSelection(); } else void paste(t); });
+  // Am Mac meldet sich jedes Einfügen als paste, ob mit ⌘V oder aus der Menüleiste, und nur hier wird eingefügt. xterm käme sonst danach auch noch dran und kennt keine Bilder. Wer nur zusieht, legt auch kein Bild in die Assets
+  if (isMac()) el.addEventListener('paste', (e) => { e.preventDefault(); e.stopPropagation(); if (!term.options.disableStdin) void paste(t); }, true);
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); if (isMac()) menu(t, e); else if (term.hasSelection()) { api.copy(term.getSelection()); term.clearSelection(); } else void paste(t); });
   waiting.add(ptyId);
   void Promise.all([api.firstLook(ptyId), api.replay(ptyId)]).then(([first, text]) => { waiting.delete(ptyId); if (text) feed(t, text, first ? undefined : 0); }, () => waiting.delete(ptyId));
   return t;
 }
 
-/** Wie im Windows Terminal: Strg+C kopiert bei Auswahl, Strg+V fügt ein. Bilder landen als Datei in den Assets. */
+/** Am Mac erwartet beim Rechtsklick niemand, dass sofort eingefügt wird, und auch Strg-Klick ist dort einer */
+function menu(t: LiveTerm, e: MouseEvent): void {
+  const copy = t.term.hasSelection(), write = !t.term.options.disableStdin;
+  if (copy || write) showMenu(e, [copy && { label: text('session.copy'), run: () => api.copy(t.term.getSelection()) }, write && { label: text('session.paste'), run: () => void paste(t) }]);
+}
+
+/**
+ * Wie im Windows Terminal: Strg+C kopiert bei Auswahl, Strg+V fügt ein. Bilder landen als Datei in den Assets.
+ * Am Mac kopiert ⌘C und lässt die Auswahl stehen, ⌘V löst paste aus (siehe oben), und Strg gehört ganz dem Programm im Terminal.
+ */
 function keys(t: LiveTerm, e: KeyboardEvent): boolean {
   if (e.type !== 'keydown') return true;
   const k = e.key.toLowerCase();
-  if (e.ctrlKey && !e.altKey && k === 'c' && (e.shiftKey || t.term.hasSelection())) { api.copy(t.term.getSelection()); t.term.clearSelection(); e.preventDefault(); return false; }
-  if (e.ctrlKey && !e.altKey && k === 'v') { e.preventDefault(); void paste(t); return false; }
+  if (isMac()) { if (e.metaKey && !e.ctrlKey && !e.altKey && k === 'c' && t.term.hasSelection()) { api.copy(t.term.getSelection()); e.preventDefault(); return false; } }
+  else {
+    if (e.ctrlKey && !e.altKey && k === 'c' && (e.shiftKey || t.term.hasSelection())) { api.copy(t.term.getSelection()); t.term.clearSelection(); e.preventDefault(); return false; }
+    if (e.ctrlKey && !e.altKey && k === 'v') { e.preventDefault(); void paste(t); return false; }
+  }
   if (e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); api.write(t.ptyId, '\x1b\r'); return false; }
   return true;
 }
@@ -137,6 +157,8 @@ export function setFontSize(n: number): void { for (const t of terms.values()) i
 export const termOf = (ptyId: string): LiveTerm | undefined => terms.get(ptyId);
 
 export async function startTerminals(): Promise<void> {
+  // xterm misst seine Schrift einmal beim Öffnen. Die mitgebrachte muss bis dahin geladen sein, sonst stimmen Spalten und Zeichen nicht
+  if (!isWindows()) await Promise.allSettled(['400', '700'].map((w) => document.fonts.load(`${w} 14px "Werkbank Mono"`)));
   /** Wieder freigegeben: Es war nie zu Ende */
   const back = (t: LiveTerm | undefined): void => { if (t?.exited?.away) { t.exited = undefined; changed(t); } };
   api.onTermInfo((x) => { if (!x.exited) back(terms.get(x.id)); });
@@ -155,8 +177,16 @@ export async function startTerminals(): Promise<void> {
   for (const i of await api.terms()) if (!i.exited) running.add(i.id);
 }
 
+/** Breite und Höhe eines Zeichens je Schriftgrad. Cascadia Mono ist bekannt, anderswo entscheidet das System, welche Schrift es wird */
+function cell(): [number, number] {
+  const g = isWindows() ? null : document.createElement('canvas').getContext('2d');
+  if (!g) return [0.586, 1.36];
+  g.font = `100px ${fontFamily()}`;
+  const m = g.measureText('W');
+  return [m.width / 100, ((m.fontBoundingBoxAscent + m.fontBoundingBoxDescent) / 100) * 1.15];
+}
 /** Schätzt Spalten und Zeilen, bevor das Terminal existiert, damit Claude gleich in der richtigen Breite startet. */
 export function guessSize(el: HTMLElement | null): { cols: number; rows: number } {
-  const f = state.settings.fontSize, w = (el?.clientWidth ?? 1100) - 26, h = (el?.clientHeight ?? 700) - 50;
-  return { cols: Math.max(40, Math.floor(w / (f * 0.586))), rows: Math.max(12, Math.floor(h / (f * 1.36))) };
+  const f = state.settings.fontSize, w = (el?.clientWidth ?? 1100) - 26, h = (el?.clientHeight ?? 700) - 50, [wide, high] = cell();
+  return { cols: Math.max(40, Math.floor(w / (f * wide))), rows: Math.max(12, Math.floor(h / (f * high))) };
 }

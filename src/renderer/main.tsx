@@ -5,11 +5,12 @@ import 'dockview-react/dist/styles/dockview.css';
 import '@xterm/xterm/css/xterm.css';
 import './styles.css';
 import { getLang, num, t } from '../shared/i18n';
+import { keysOf, setSystem, shortcutFor } from '../shared/tasten';
 import { T } from './T';
 import { api, isBusy, isDemo, needsYou, sessionById, setState, setUi, showDialog, showMenu, state, toast, ui, useStore } from './store';
-import { Button, IconButton, Menu, StatusIcon, Toasts, Token } from './bits';
+import { Button, IconButton, Kbd, Menu, StatusIcon, Toasts, Token } from './bits';
 import { Icon } from './icons';
-import { closePanel, dock, focusPane, nameTabs, openHome, openMeeting, openProject, openRecorder, openRemote, openSession, openShell, openUrl, nameShell, reopen, reportViewing, setDock } from './dock-api';
+import { closePanel, dock, focusPane, nameTabs, openHome, openMeeting, openProject, openRecorder, openRemote, openSession, openShell, openUsage, openUrl, nameShell, reopen, reportViewing, setDock } from './dock-api';
 import { wireDrop } from './drag';
 import { setFontSize, startTerminals, stillThere, termOf } from './terminals';
 import { Sidebar } from './Sidebar';
@@ -21,9 +22,11 @@ import { ProjectPane } from './ProjectPane';
 import { AssetPane, MeetingPane, RecorderPane } from './MediaPanes';
 import { HomePane } from './HomePane';
 import { RemoteButton, RemotePane } from './RemotePane';
+import { UsageLine, UsagePane } from './UsagePane';
 import { peerOf } from '../shared/peer';
 import { sessionMenu } from './menus';
-import { clock, gb, keys } from './format';
+import { clock, gb, withKeys } from './format';
+import { isMac, mod } from './system';
 import { showRecorded } from './recorded';
 
 /** Ein Fehler in einem Bereich soll nur diesen Bereich treffen. Die Terminals laufen im Hauptprozess ohnehin weiter. */
@@ -38,8 +41,8 @@ function Broken({ error, again }: { error: string; again: () => void }) {
   return <div className="pane"><div className="empty" role="alert"><h3>{t('common.broken')}</h3><p>{t('common.brokenText', { error })}</p><Button onClick={again}>{t('common.brokenRetry')}</Button></div></div>;
 }
 const guard = (C: ComponentType<any>) => (props: object) => <Guard><C {...props} /></Guard>;
-const components = Object.fromEntries(Object.entries({ home: HomePane, session: SessionPane, shell: ShellPane, browser: BrowserPane, project: ProjectPane, asset: AssetPane, meeting: MeetingPane, recorder: RecorderPane, remote: RemotePane }).map(([k, C]) => [k, guard(C)]));
-const TAB_ICON: Record<string, string> = { home: 'board', shell: 'terminal', browser: 'sitebin', project: 'folder', asset: 'assets', meeting: 'sound', recorder: 'meetings', remote: 'connect' };
+const components = Object.fromEntries(Object.entries({ home: HomePane, session: SessionPane, shell: ShellPane, browser: BrowserPane, project: ProjectPane, asset: AssetPane, meeting: MeetingPane, recorder: RecorderPane, remote: RemotePane, usage: UsagePane }).map(([k, C]) => [k, guard(C)]));
+const TAB_ICON: Record<string, string> = { home: 'board', shell: 'terminal', browser: 'sitebin', project: 'folder', asset: 'assets', meeting: 'sound', recorder: 'meetings', remote: 'connect', usage: 'chart' };
 
 function Tab({ api: panel, params, containerApi }: IDockviewPanelHeaderProps<{ sessionId?: string; projectId?: string }>) {
   const { state: s } = useStore();
@@ -54,37 +57,38 @@ function Tab({ api: panel, params, containerApi }: IDockviewPanelHeaderProps<{ s
       {p && <Token p={p} size={14} />}
       {x ? <StatusIcon s={x} /> : panel.component === 'recorder' && s.recorder.recording ? <span className="rec-dot" /> : <Icon n={TAB_ICON[panel.component] ?? 'doc'} size={14} />}
       <span className="tab-title">{text}</span>
-      <span className="tab-close" aria-hidden="true" title={t('common.closeTabTip')} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); const m = me(); if (m) closePanel(m); }}><Icon n="close" size={12} /></span>
+      <span className="tab-close" aria-hidden="true" title={withKeys('common.closeTabTip', keysOf('closeTab')).label} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); const m = me(); if (m) closePanel(m); }}><Icon n="close" size={12} /></span>
     </div>
   );
 }
 
 function GroupActions({ activePanel, group }: IDockviewHeaderActionsProps) {
   useStore();
-  return <div className="group-actions"><IconButton n="split" label={t('common.splitTip')} disabled={group.panels.length < 2} onClick={() => activePanel?.api.moveTo({ group, position: 'right' })} /></div>;
+  return <div className="group-actions"><IconButton n="split" {...withKeys('common.splitTip', keysOf('split'))} disabled={group.panels.length < 2} onClick={() => activePanel?.api.moveTo({ group, position: 'right' })} /></div>;
 }
 
 const THEME = { name: 'werkbank', className: 'dock-theme' };
 function Watermark() {
   useStore();
-  return <div className="watermark"><p>{t('common.nothingOpen')}</p><Button onClick={openHome} icon="board">{t('common.toBoard')}</Button><p className="soft"><T k="common.jumpHint" p={{ keys: <kbd>{keys('ctrl', 'space')}</kbd> }} /></p></div>;
+  return <div className="watermark"><p>{t('common.nothingOpen')}</p><Button onClick={openHome} icon="board">{t('common.toBoard')}</Button><p className="soft"><T k="common.jumpHint" p={{ keys: <Kbd k={keysOf('jump')} /> }} /></p></div>;
 }
 
 function TitleBar() {
   const { state: s, ui: u } = useStore();
   const live = s.sessions.filter((x) => x.live && !peerOf(x.id)), mem = live.reduce((n, x) => n + (x.live!.memMB ?? 0), 0), working = live.filter(isBusy).length;
-  const r = s.recorder;
+  const r = s.recorder, settings = keysOf('settings');
   return (
     <header className="titlebar">
-      <IconButton n="sidebar" label={t('common.sidebarTip')} active={u.sidebarOpen} onClick={() => setUi({ sidebarOpen: !u.sidebarOpen })} />
+      {isDemo && isMac() && <span className="ampel" aria-hidden="true"><i /><i /><i /></span>}
+      <IconButton n="sidebar" {...withKeys('common.sidebarTip', keysOf('sidebar'))} active={u.sidebarOpen} onClick={() => setUi({ sidebarOpen: !u.sidebarOpen })} />
       <h1>Werkbank</h1>
       <span className="drag" />
       {s.indexing < 1 && <span className="index-note" role="status">{t('common.indexing', { percent: Math.round(s.indexing * 100) })}<i style={{ transform: `scaleX(${s.indexing})` }} /></span>}
       {r.recording && <button className="on-air-btn" onClick={() => openRecorder(r.projectId)}><span className="rec-dot" />{t('common.recordingFor', { time: clock(r.t) })}</button>}
       {live.length > 0 && <button className="mem" onClick={() => showDialog({ kind: 'tidy' })} title={t('common.tidyUpTip')}><T k="common.openCount" p={{ n: <strong>{num(live.length)}</strong> }} />{working ? <>, <T k="common.workingCount" p={{ n: <strong>{num(working)}</strong> }} /></> : ''}{mem ? <>, <strong>{gb(mem)}</strong></> : ''}<span>{t('common.tidyUp')}</span></button>}
       <RemoteButton open={openRemote} />
-      <IconButton n="keys" label={t('common.keysTip')} onClick={() => showDialog({ kind: 'keys' })} />
-      <IconButton n="gear" label={t('common.settings')} onClick={() => showDialog({ kind: 'settings' })} />
+      <IconButton n="keys" {...withKeys('common.keysTip', keysOf('keys'))} onClick={() => showDialog({ kind: 'keys' })} />
+      <IconButton n="gear" {...(settings.length ? withKeys('common.settingsTip', settings) : { label: t('common.settings') })} onClick={() => showDialog({ kind: 'settings' })} />
     </header>
   );
 }
@@ -143,6 +147,7 @@ function App() {
         {u.sidebarOpen && <Sidebar />}
         <main className="dock" id="arbeit" tabIndex={-1}><DockviewReact className="dock-view" theme={THEME} components={components as any} defaultTabComponent={Tab as any} rightHeaderActionsComponent={GroupActions} watermarkComponent={Watermark} onReady={ready} disableFloatingGroups defaultRenderer="always" scrollbars="native" /></main>
       </div>
+      <UsageLine />
       {u.palette && <Palette />}
       <Dialogs /><Menu /><Toasts />
       {u.dropHint && <p className="drop-hint" role="status">{u.dropHint}</p>}
@@ -175,6 +180,7 @@ function shortcut(name: string): void {
   else if (name === 'next') next();
   else if (name === 'home') openHome();
   else if (name === 'keys') showDialog({ kind: 'keys' });
+  else if (name === 'settings') showDialog({ kind: 'settings' });
   else if (name === 'find') findHere();
   else if (name === 'bigger') fontBy(1); else if (name === 'smaller') fontBy(-1); else if (name === 'normal') fontBy(0);
   else if (name === 'pane') switchPane();
@@ -190,14 +196,16 @@ function shortcut(name: string): void {
 }
 
 async function boot(): Promise<void> {
+  // Vor dem ersten Text: Tasten, Wörter, Schriften und Titelleiste hängen davon ab
+  setSystem(api.system()); document.documentElement.dataset.system = api.system();
   api.onPatch((p) => { if (state) setState(p); });
   setState(await api.state());
   await startTerminals();
   api.onToast((kind, text) => toast(text, kind));
   api.onShortcut(shortcut);
   api.onOpenSession((id) => openSession(id));
-  // Außerhalb des Terminals sucht auch Strg+F; im Terminal gehört die Taste dem Programm darin
-  addEventListener('keydown', (e) => { if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f' && !(e.target as HTMLElement).closest?.('.term-host')) { e.preventDefault(); shortcut('find'); } });
+  // Außerhalb des Terminals sucht auch Strg+F; im Terminal gehört die Taste dem Programm darin. Am Mac ist es ⌘F, und das gilt überall
+  addEventListener('keydown', (e) => { if (mod(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f' && !(e.target as HTMLElement).closest?.('.term-host')) { e.preventDefault(); shortcut('find'); } });
   api.onPreview((uid, jpg) => setUi({ previews: { ...ui.previews, [uid]: jpg } }));
   api.onJoinLink((link) => showDialog({ kind: 'join', link }));
   api.onRecorded((id, projectId) => {
@@ -219,9 +227,10 @@ async function boot(): Promise<void> {
     const old = known.get(t.id); known.set(t.id, t.sessionId);
     if (t.kind === 'claude' && old && old !== t.sessionId) dock?.panels.find((p) => (p.params as any)?.sessionId === old)?.api.updateParameters({ sessionId: t.sessionId, projectId: t.projectId, ptyId: t.id });
   });
-  if (isDemo) addEventListener('keydown', (e) => { if (e.key === 'F6') { e.preventDefault(); shortcut('pane'); } if (e.ctrlKey && e.code === 'Space') { e.preventDefault(); shortcut(e.shiftKey ? 'next' : 'jump'); } if (e.key === 'F1') { e.preventDefault(); shortcut('keys'); } });
+  // In der Vorschau gibt es keinen Hauptprozess, der die Tasten vor der Seite sieht
+  if (isDemo) addEventListener('keydown', (e) => { const name = e.defaultPrevented ? '' : shortcutFor({ key: e.key, code: e.code, control: e.ctrlKey, shift: e.shiftKey, alt: e.altKey, meta: e.metaKey }); if (name) { e.preventDefault(); shortcut(name); } });
   (window as any).__werkbank = { termSize: (id: string) => { const t = termOf(id); return t && { cols: t.term.cols, rows: t.term.rows, sizedBy: t.sizedBy }; },
-    termText: (id: string) => { const b = termOf(id)?.term.buffer.active; return b ? Array.from({ length: termOf(id)!.term.rows }, (_, i) => b.getLine(b.baseY + i)?.translateToString(true) ?? '') : []; }, openSession, openProject, openShell, openRecorder, openMeeting, openHome, openRemote, openUrl, showDialog, setUi, sessionById, state: () => state, dock: () => dock };
+    termText: (id: string) => { const b = termOf(id)?.term.buffer.active; return b ? Array.from({ length: termOf(id)!.term.rows }, (_, i) => b.getLine(b.baseY + i)?.translateToString(true) ?? '') : []; }, openSession, openProject, openShell, openRecorder, openMeeting, openHome, openRemote, openUsage, openUrl, showDialog, setUi, sessionById, state: () => state, dock: () => dock };
   createRoot(document.getElementById('root')!).render(<App />);
 }
 void boot();

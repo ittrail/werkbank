@@ -1,18 +1,18 @@
-// Fotografiert die Oberfläche mit erfundenen Daten im Browser (dist/ui muss gebaut sein). Aufruf: node test/vorschau.mjs <Zielordner> [Name …] [theme=nacht] [lang=en] [w=1100 h=700] [forced=1 für Windows-Kontrastfarben]
+// Fotografiert die Oberfläche mit erfundenen Daten im Browser (dist/ui muss gebaut sein). Aufruf: node test/vorschau.mjs <Zielordner> [Name …] [theme=nacht] [lang=en] [system=darwin|linux] [w=1100 h=700] [forced=1 für Windows-Kontrastfarben]
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.map': 'application/json' };
-export function serve(dir = path.resolve(process.env.UI ?? path.join(import.meta.dirname, '../dist/ui'))) {
+export function serve(dir = path.resolve(process.env.UI ?? path.join(import.meta.dirname, '../dist/ui')), system = 'win32') {
   return new Promise((ok) => {
     const s = http.createServer((q, a) => {
       const u = new URL(q.url, 'http://x');
       // Für Prüfer, die nur eine Adresse bekommen: /ansicht/<Name>/ öffnet die Ansicht von selbst
       const v = /^\/ansicht\/(\w+)\/(.*)$/.exec(u.pathname);
       if (v && !v[2]) { a.writeHead(200, { 'content-type': TYPES['.html'] }); a.end(fs.readFileSync(path.join(dir, 'index.html'), 'utf8').replace('<head>', '<head><script src="lage.js"></script>').replace('</body>', '<script src="ansicht.js"></script></body>')); return; }
-      if (v && v[2] === 'lage.js') { a.writeHead(200, { 'content-type': 'text/javascript' }); a.end(SCENE[v[1]] ? `history.replaceState(null,'','?${SCENE[v[1]]}')` : ''); return; } // vor der App, denn die erfundenen Daten entstehen beim Laden
+      if (v && v[2] === 'lage.js') { a.writeHead(200, { 'content-type': 'text/javascript' }); const q = [SCENE[v[1]], system !== 'win32' && `system=${system}`].filter(Boolean).join('&'); a.end(q && `history.replaceState(null,'','?${q}')`); return; } // vor der App, denn die erfundenen Daten entstehen beim Laden
       if (v && v[2] === 'ansicht.js') { a.writeHead(200, { 'content-type': 'text/javascript' }); a.end(`const t=setInterval(()=>{if(!window.__werkbank?.dock()?.panels.length)return;clearInterval(t);window.__werkbank.setUi({introDone:${v[1] !== 'start'}});for(const [f,...a] of ${JSON.stringify(VIEWS[v[1]])})window.__werkbank[f](...a);${v[1] === 'finden' ? `(${search})(${JSON.stringify(SEARCH)}[document.documentElement.lang.slice(0,2)])` : ''}},30)`); return; }
       if (v) u.pathname = '/' + v[2];
       const f = path.join(dir, decodeURIComponent(u.pathname).replace(/\/$/, '/index.html'));
@@ -28,18 +28,21 @@ const SEARCH = { de: 'meldung', en: 'alarm' }, search = (word) => { const t = se
   const f = document.querySelector('.find input'); if (!f || !document.querySelector('.reader .turn')) return;
   clearInterval(t); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(f, word); f.dispatchEvent(new Event('input', { bubbles: true }));
 }, 30); };
+/** Springen geht am Mac mit ⌘K: Strg+Leertaste wechselt dort die Tastatur */
+const jump = (p) => p.evaluate(() => document.documentElement.dataset.system).then((s) => p.keyboard.press(s === 'darwin' ? 'Meta+k' : 'Control+Space'));
 /** Jede Ansicht der App: Aufrufe an die Oberfläche oder eine Funktion mit echter Bedienung. */
 export const VIEWS = {
   tafel: [], start: [], neustart: [], terminal: [baum, ['openSession', 'demo-1']], lesen: [baum, ['openSession', 'demo-4']], extern: [['openSession', 'demo-3']],
   geteilt: [baum, ['openSession', 'demo-1'], ['openSession', 'demo-4', { side: true }]],
   agents: [['openProject', SL, 'agents']], assets: [['openProject', SL, 'assets']], apps: [['openProject', SL, 'apps']], sitebin: [['openProject', SL, 'sitebin']], links: [['openProject', SL, 'links']], kontakte: [['openProject', SL, 'contacts']], meetings: [['openProject', SL, 'meetings']],
-  leer: [['openProject', 'c:\\projects\\hausbuch', 'assets']], meeting: [['openMeeting', 'm1']], rekorder: [['openRecorder', SL]],
+  leer: [['openProject', 'c:\\projects\\hausbuch', 'assets']], meetingsLeer: [['openProject', 'c:\\projects\\hausbuch', 'meetings']], meetingsFern: [['openProject', FERN, 'meetings']], meeting: [['openMeeting', 'm1']], rekorder: [['openRecorder', SL]],
   aufnahme: async (p) => { await run(p, [['openRecorder', SL]]); await p.locator('.recorder .btn.main').click(); },
+  rekorderNeu: [['openRecorder', SL]], aufnahmeNeu: async (p) => { await VIEWS.aufnahme(p); },
   browser: [['openUrl', SL, 'https://leitstand-muster.example.org/', 'Leitstand Klickmuster', { siteId: 'w1' }]],
   quer: async (p) => { await run(p, VIEWS.browser); await p.locator('.browser .seg button').nth(2).click(); await p.locator('.browser .rotate').click(); },
   tabletQuer: async (p) => { await run(p, VIEWS.browser); await p.locator('.browser .seg button').nth(1).click(); await p.locator('.browser .rotate').click(); },
-  sprung: async (p) => { await p.keyboard.press('Control+Space'); await p.waitForTimeout(400); },
-  suche: async (p) => { await p.keyboard.press('Control+Space'); await p.keyboard.type('stütze'); await p.waitForTimeout(500); },
+  sprung: async (p) => { await jump(p); await p.waitForTimeout(400); },
+  suche: async (p) => { await jump(p); await p.keyboard.type('stütze'); await p.waitForTimeout(500); },
   wecken: [baum, ['openSession', 'demo-4'], ['setUi', { starting: { 'demo-4': true }, pending: { 'demo-4': 'Weiter mit der Störungsliste, bitte nach Stütze sortieren.' } }]],
   finden: [['openSession', 'demo-4'], ['setUi', { find: { panel: 's:demo-4', n: 1 } }]], tasten: [['showDialog', { kind: 'keys' }]],
   rueckgaengig: async (p) => { await run(p, [['openProject', SL, 'contacts']]); await p.locator('.people .icon-btn').first().click(); await p.locator('.menu .danger').click(); },
@@ -65,18 +68,50 @@ export const VIEWS = {
   neuFern: async (p) => { await run(p, [['showDialog', { kind: 'newAgent', projectId: FERN }]]); await p.waitForTimeout(150); await p.locator('.dialog .folders .btn').click(); },
   neuVerboten: [['showDialog', { kind: 'newAgent', projectId: FILM }]], bearbeitenFern: [['showDialog', { kind: 'project', projectId: FERN }]], farbeFern: [['showDialog', { kind: 'project', projectId: FILM }]],
   gebenFern: async (p) => { await run(p, [['showDialog', { kind: 'give', projectId: SL, text: '', what: 'Störcodes.csv', asset: 'd7' }]]); await p.locator('.pick-list ul').nth(1).locator('button').nth(1).click(); },
+  verbrauch: [['setUi', { usage: { period: 'tage7', by: 'projects' } }], ['openUsage']], verbrauchLeer: [['openUsage']], verbrauchLiest: [['openUsage']],
+  verbrauchGesamt: async (p) => { await run(p, [['setUi', { usage: { period: 'gesamt', by: 'models' } }], ['openUsage']]); await p.locator('.plot').focus(); await p.keyboard.press('ArrowLeft'); await p.keyboard.press('ArrowLeft'); },
+  verbrauchFrei: [['setUi', { usage: { period: 'frei', step: 'tag', by: 'bars', peer: '', free: [Date.now() - 12 * 864e5, Date.now() - 2 * 864e5] } }], ['openUsage']],
   menue: async (p) => { await p.locator('.project .main').first().click({ button: 'right' }); },
+  zeitplan: [['openProject', SL, 'plans']], zeitplanLeer: [['openProject', 'c:\\projects\\hausbuch', 'plans']], zeitplanFern: [['openProject', FERN, 'plans']],
+  zeitplanNeu: async (p) => { await run(p, [['openProject', SL, 'plans'], ['showDialog', { kind: 'plan', projectId: SL }]]); await p.locator('dialog select').selectOption('woechentlich'); await p.locator('dialog button[type=submit]').click(); },
+  zeitplanEinmal: async (p) => { await run(p, [['showDialog', { kind: 'plan', projectId: FERN }]]); await p.locator('dialog select').selectOption('einmal'); await p.locator('dialog textarea').fill('Bitte'); },
+  // Das Limit ist erreicht: eine Sitzung steht nur, die andere macht von selbst weiter
+  limit: async (p) => { await p.evaluate(() => { const w = window.__werkbank; w.state().sessions.filter((s) => s.limit).forEach((s, i) => w.openSession(s.id, { side: !!i })); }); },
+  antworten: async (p) => { await jump(p); await p.locator('.palette input').fill(SEARCH[await p.evaluate(() => document.documentElement.lang)]); await p.waitForSelector('.quote'); await p.locator('.palette-list li[role=option].quote').first().hover(); await p.waitForSelector('.peek .md'); },
+  antwortenLiest: async (p) => { await VIEWS.antworten(p); },
+  stelle: async (p) => { await VIEWS.antworten(p); await p.locator('.palette-list li.quote').first().click(); await p.waitForSelector('.spot-row'); },
 };
+/** Das Fenster „Screenshot bearbeiten“ ist eine eigene Seite. Hier steht statt des Hauptprozesses eine erfundene Gegenstelle, mit einem gemalten Bild */
+const SHOT = { bild: async () => {}, bildText: async (p) => { await p.locator('label:has([value=text])').click(); await p.locator('#bild').click({ position: { x: 90, y: 60 } }); await p.keyboard.type('Hier fehlt die Einheit'); }, bildFehler: async (p) => { await p.locator('#beschreibung').fill('Die Einheit fehlt.'); await p.locator('#fertig').click(); await p.waitForSelector('#fehler:not([hidden])'); }, bildWeg: async (p) => { await p.locator('#weg').click(); } };
+const shotBridge = ({ lang, dark, marked }) => {
+  const of = (c) => c.convertToBlob().then((b) => b.arrayBuffer()).then((b) => new Uint8Array(b)), en = lang === 'en';
+  window.screenshot = {
+    async load() {
+      const c = new OffscreenCanvas(1180, 620), g = c.getContext('2d'), box = (x, y, w, h, f) => { g.fillStyle = f; g.fillRect(x, y, w, h); }, say = (t, x, y, s, f = '#22302a') => { g.fillStyle = f; g.font = `${s}px "Segoe UI", sans-serif`; g.fillText(t, x, y); };
+      box(0, 0, 1180, 620, '#eef2ee'); box(0, 0, 1180, 62, '#1f4d3f'); say(en ? 'Ropeway control' : 'Seilbahn-Leitstand', 24, 40, 24, '#fff');
+      (en ? ['Support 3', 'Support 4', 'Support 5', 'Valley station'] : ['Stütze 3', 'Stütze 4', 'Stütze 5', 'Talstation']).forEach((t, i) => { box(24, 90 + i * 104, 700, 88, '#fff'); say(t, 48, 142 + i * 104, 22); say(['14,2', '31,7', '12,9', '9,8'][i] + (i === 1 ? '' : ' km/h'), 560, 142 + i * 104, 22, i === 1 ? '#a3261c' : '#22302a'); });
+      box(752, 90, 404, 400, '#fff'); say(en ? 'Alarms' : 'Störungen', 776, 132, 22); say(en ? 'Wind at support 4' : 'Wind an Stütze 4', 776, 176, 18); box(776, 420, 180, 46, '#1f4d3f'); say(en ? 'Acknowledge' : 'Quittieren', 800, 450, 18, '#fff');
+      const w = 3, size = 24;
+      return { lang, region: [en ? 'en-GB' : 'de-AT'], dark, png: await of(c), t: 83, description: marked ? (en ? 'The unit is missing at support 4. The button stays active although the alarm is acknowledged.' : 'Bei Stütze 4 fehlt die Einheit. Der Knopf bleibt aktiv, obwohl quittiert ist.') : '', marks: marked ? [{ type: 'rect', box: [540, 206, 716, 270], color: '#e53935', width: w }, { type: 'number', x: 520, y: 238, n: 1, size, color: '#e53935', width: w }, { type: 'text', x: 500, y: 282, text: en ? 'Unit missing' : 'Einheit fehlt', size, color: '#e53935', width: w }, { type: 'arrow', line: [1080, 360, 968, 436], color: '#1e88e5', width: w }, { type: 'number', x: 1096, y: 346, n: 2, size, color: '#fdd835', width: w }, { type: 'pen', points: Array.from({ length: 40 }, (_, i) => [776 + i * 4, 188 + Math.round(4 * Math.sin(i / 2))]), color: '#43a047', width: w }] : [] };
+    },
+    save: async (e) => { window.__saved = e && { ...e, png: e.png?.length }; return window.__fail ?? (en ? 'the disk is full' : 'der Datenträger ist voll'); }, remove: async () => '', onClose() {}, onLook(f) { window.__look = f; },
+  };
+};
+/** Aufnehmen geht nur unter Windows, diese Ansichten gibt es anderswo nicht */
+export const viewsOf = (system = 'win32') => [...Object.keys(VIEWS).filter((n) => system === 'win32' || !/^(rekorder|aufnahme)/.test(n)), ...system === 'win32' ? Object.keys(SHOT) : []];
 /** Lage der erfundenen Gegenstellen je Ansicht, siehe demo.ts */
-const SCENE = { verbindungenLeer: 'remote=leer', link: 'remote=link', linkKurz: 'remote=linkKurz', handy: 'remote=handy', handyTrennen: 'remote=handy', fernServer: 'remote=server', menueServer: 'remote=server', fernShell: 'remote=server', ziffern: 'remote=ziffern', ziffernGast: 'remote=gast', warten: 'remote=warten', zustaende: 'remote=zustaende', freigabe: 'viele', neustart: 'neustart' };
+const SCENE = { rekorderNeu: 'neu', aufnahmeNeu: 'neu', limit: 'remote=limit', antwortenLiest: 'remote=liest', verbindungenLeer: 'remote=leer', verbrauchLeer: 'remote=leer', verbrauchLiest: 'remote=liest', link: 'remote=link', linkKurz: 'remote=linkKurz', handy: 'remote=handy', handyTrennen: 'remote=handy', fernServer: 'remote=server', menueServer: 'remote=server', fernShell: 'remote=server', ziffern: 'remote=ziffern', ziffernGast: 'remote=gast', warten: 'remote=warten', zustaende: 'remote=zustaende', freigabe: 'viele', neustart: 'neustart' };
 /** Öffnet die n-te Sitzung eines Projekts daneben */
 const sitzung = (page, projectId, n) => page.evaluate(([id, i]) => { const w = window.__werkbank; w.openSession(w.state().sessions.filter((s) => s.projectId === id)[i].id, { side: true }); }, [projectId, n]);
 const run = (page, steps) => page.evaluate((l) => { for (const [f, ...a] of l) window.__werkbank[f](...a); }, steps);
-export async function openView(browser, url, name, { width = 1440, height = 900, theme = 'tag', reduce = false, lang = 'de', forced = false } = {}) {
+export async function openView(browser, url, name, { width = 1440, height = 900, theme = 'tag', reduce = false, lang = 'de', forced = false, system = 'win32' } = {}) {
   const context = await browser.newContext({ locale: lang === 'en' ? 'en-GB' : 'de-AT', viewport: { width, height }, reducedMotion: reduce ? 'reduce' : 'no-preference', forcedColors: forced ? 'active' : 'none' }), page = await context.newPage();
   if (name !== 'start') await page.addInitScript(() => localStorage.setItem('werkbank-ui', JSON.stringify({ introDone: true, ...JSON.parse(localStorage.getItem('werkbank-ui') ?? '{}') })));
+  // xterm.js fragt den Browser und nicht die App, ob es auf einem Mac läuft
+  if (system === 'darwin') await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' }));
   const errors = []; page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.goto(`${url}?theme=${theme}${lang === 'de' ? '' : `&lang=${lang}`}${SCENE[name] ? '&' + SCENE[name] : ''}`); await page.waitForSelector('.dv-tab'); const v = VIEWS[name]; if (typeof v === 'function') await v(page); else await run(page, v); if (name === 'finden') { await page.evaluate(search, SEARCH[lang]); await page.waitForFunction(() => /\d/.test(document.querySelector('.find-count')?.textContent ?? '')); }
+  if (SHOT[name]) { await page.addInitScript(shotBridge, { lang, dark: theme === 'nacht', marked: name !== 'bildText' }); await page.goto(`${url}bild.html`); await page.waitForSelector('[data-ready]'); await SHOT[name](page); await page.waitForTimeout(250); return { page, errors }; }
+  await page.goto(`${url}?theme=${theme}${lang === 'de' ? '' : `&lang=${lang}`}${system === 'win32' ? '' : `&system=${system}`}${SCENE[name] ? '&' + SCENE[name] : ''}`); await page.waitForSelector('.dv-tab'); const v = VIEWS[name]; if (typeof v === 'function') await v(page); else await run(page, v); if (name === 'finden') { await page.evaluate(search, SEARCH[lang]); await page.waitForFunction(() => /\d/.test(document.querySelector('.find-count')?.textContent ?? '')); }
   await page.waitForTimeout(450);
   return { page, errors };
 }
@@ -86,7 +121,7 @@ export const launch = () => chromium.launch({ channel: 'chrome', headless: true 
 if (process.argv[1] === import.meta.filename) {
   const [out, ...rest] = process.argv.slice(2), opt = Object.fromEntries(rest.filter((r) => r.includes('=')).map((r) => r.split('='))), names = rest.filter((r) => !r.includes('='));
   fs.mkdirSync(out, { recursive: true });
-  const s = await serve(), b = await launch(), theme = opt.theme ?? 'tag', width = Number(opt.w ?? 1440), height = Number(opt.h ?? 900), lang = opt.lang ?? 'de', forced = !!opt.forced;
-  for (const n of names.length ? names : Object.keys(VIEWS)) { const { page, errors } = await openView(b, s.url, n, { theme, width, height, lang, forced }); await page.screenshot({ path: path.join(out, `${n}-${forced ? 'kontrast' : theme}-${width}${lang === 'de' ? '' : '-' + lang}.png`) }); if (errors.length) console.log(n, errors.slice(0, 4)); await page.close(); }
+  const s = await serve(), b = await launch(), theme = opt.theme ?? 'tag', width = Number(opt.w ?? 1440), height = Number(opt.h ?? 900), lang = opt.lang ?? 'de', forced = !!opt.forced, system = opt.system ?? 'win32';
+  for (const n of names.length ? names : viewsOf(system)) { const { page, errors } = await openView(b, s.url, n, { theme, width, height, lang, forced, system }); await page.screenshot({ path: path.join(out, `${n}-${forced ? 'kontrast' : theme}-${width}${lang === 'de' ? '' : '-' + lang}${system === 'win32' ? '' : '-' + system}.png`) }); if (errors.length) console.log(n, errors.slice(0, 4)); await page.close(); }
   await b.close(); s.close();
 }

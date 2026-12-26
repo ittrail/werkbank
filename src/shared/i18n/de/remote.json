@@ -29,8 +29,16 @@
   "levelViewHint": "Verläufe, Terminals, Dateien und Meetings lesen. Ändern lässt sich nichts.",
   "levelWork": "Arbeiten",
   "levelWorkHint": "Agents starten und ihnen schreiben, Terminals bedienen, Dateien ablegen.",
-  "workWarn": "Wer hier arbeiten darf, kann über Agents und Terminals alles, was dein Windows-Konto kann, auch außerhalb der gewählten Projekte. Dazu gehört der Schlüssel dieser Werkbank: Damit kann man gegenüber deinen anderen verbundenen PCs als dieser PC auftreten. Erlaube es dir selbst und Menschen, denen du auch deinen entsperrten PC überlassen würdest.",
+  "workWarn": {
+    "win32": "Wer hier arbeiten darf, kann über Agents und Terminals alles, was dein Windows-Konto kann, auch außerhalb der gewählten Projekte. Dazu gehört der Schlüssel dieser Werkbank: Damit kann man gegenüber deinen anderen verbundenen PCs als dieser PC auftreten. Erlaube es dir selbst und Menschen, denen du auch deinen entsperrten PC überlassen würdest.",
+    "darwin": "Wer hier arbeiten darf, kann über Agents und Terminals alles, was dein Benutzerkonto kann, auch außerhalb der gewählten Projekte. Dazu gehört der Schlüssel dieser Werkbank: Damit kann man gegenüber deinen anderen verbundenen PCs als dieser PC auftreten. Erlaube es dir selbst und Menschen, denen du auch deinen entsperrten PC überlassen würdest.",
+    "linux": "Wer hier arbeiten darf, kann über Agents und Terminals alles, was dein Benutzerkonto kann, auch außerhalb der gewählten Projekte. Dazu gehört der Schlüssel dieser Werkbank: Damit kann man gegenüber deinen anderen verbundenen PCs als dieser PC auftreten. Erlaube es dir selbst und Menschen, denen du auch deinen entsperrten PC überlassen würdest."
+  },
   "workLost": "Geht ein Handy oder ein anderes Gerät verloren, das hier arbeiten darf, dann trenne es unter „Verbindungen“. Das wirkt sofort.",
+  "limitsTitle": "Was sieht die andere Seite noch?",
+  "limits": "Limits meines Claude-Kontos",
+  "limitsHint": "Wie viel Prozent verbraucht sind und wann sie neu beginnen. Name oder Tarif des Kontos stehen dabei, deine Mailadresse nie.",
+  "theySeeLimits": "Sieht auch die Limits deines Claude-Kontos.",
   "pickSearch": "Projekt suchen",
   "pickLive": "Nur laufende",
   "pickCount": "{n} von {all} gewählt",
@@ -178,6 +186,10 @@
     "one": "Ein Zeichen für „{title}“ auf {name} kam nicht an. Das Terminal ist dort zu Ende oder nicht mehr für dich freigegeben.",
     "other": "{n} Zeichen für „{title}“ auf {name} kamen nicht an. Das Terminal ist dort zu Ende oder nicht mehr für dich freigegeben."
   },
+  "errTypedAsked": {
+    "one": "Ein Zeichen für „{title}“ auf {name} ging nicht hinaus: Dort steht schon eine andere Frage als eben hier. Sieh sie dir an und antworte noch einmal.",
+    "other": "{n} Zeichen für „{title}“ auf {name} gingen nicht hinaus: Dort steht schon eine andere Frage als eben hier. Sieh sie dir an und antworte noch einmal."
+  },
   "errTypedLost": {
     "one": "Die Verbindung zu {name} ist beim Tippen abgerissen. Ein Zeichen in „{title}“ kam vielleicht nicht an. Schau nach, bevor du es noch einmal tippst.",
     "other": "Die Verbindung zu {name} ist beim Tippen abgerissen. {n} Zeichen in „{title}“ kamen vielleicht nicht an. Schau nach, bevor du sie noch einmal tippst."
@@ -195,12 +207,20 @@
   "errNotHere": "Das geht nur direkt auf dem anderen PC.",
   "errMixed": "Das geht nur innerhalb eines PCs, nicht von einem zum anderen.",
   "errRunnable": "{file} ist ein Programm oder startet eines. Dateien dieser Art öffnet Werkbank nicht, wenn sie von einem anderen PC kommen.",
-  "errNoVault": "Windows kann den Schlüssel dieses PCs gerade nicht geschützt speichern. Ohne diesen Schutz gibt es keine Verbindungen.",
+  "errNoVault": {
+    "win32": "Windows kann den Schlüssel dieses PCs gerade nicht geschützt speichern. Ohne diesen Schutz gibt es keine Verbindungen.",
+    "darwin": "Der Schlüsselbund nimmt den Schlüssel dieses PCs gerade nicht auf. Ohne diesen Schutz gibt es keine Verbindungen.",
+    "linux": "Der Schlüssel dieses PCs lässt sich gerade nicht geschützt speichern. Ohne diesen Schutz gibt es keine Verbindungen."
+  },
   "errNotSavedThere": "Der andere Rechner kann gerade nichts speichern, vielleicht ist sein Laufwerk voll. Die Änderung gilt dort nur, bis Werkbank endet.",
   "damagedKept": "Die Datei mit den Verbindungen war beschädigt. Alle Verbindungen sind noch da, einzelne Einstellungen fehlen vielleicht. Das Original liegt als {copy} im Datenordner.",
   "damagedPeers": "Die Datei mit den Verbindungen war beschädigt. Verbindungen sind darum aus. Vergleiche Geräteliste und Proxy, kopple neu, was fehlt, und schalte Verbindungen dann wieder ein. Das Original liegt als {copy} im Datenordner.",
   "damagedIdentity": "Die Datei mit den Verbindungen war beschädigt, und der Ausweis dieses Geräts war nicht mehr zu lesen. Kopple alle Geräte neu. Das Original liegt als {copy} im Datenordner.",
-  "errKeyUnreadable": "Der gespeicherte Schlüssel dieses PCs lässt sich nicht lesen, etwa nach einem Wechsel des Windows-Kontos. Schalte Verbindungen aus und wieder ein, dann entsteht ein neuer. Alle Geräte musst du danach neu koppeln.",
+  "errKeyUnreadable": {
+    "win32": "Der gespeicherte Schlüssel dieses PCs lässt sich nicht lesen, etwa nach einem Wechsel des Windows-Kontos. Schalte Verbindungen aus und wieder ein, dann entsteht ein neuer. Alle Geräte musst du danach neu koppeln.",
+    "darwin": "Der gespeicherte Schlüssel dieses PCs lässt sich nicht lesen, etwa nach einem Wechsel des Schlüsselbunds. Schalte Verbindungen aus und wieder ein, dann entsteht ein neuer. Alle Geräte musst du danach neu koppeln.",
+    "linux": "Der gespeicherte Schlüssel dieses PCs lässt sich nicht lesen, etwa nach einem Wechsel des Schlüsselbunds. Schalte Verbindungen aus und wieder ein, dann entsteht ein neuer. Alle Geräte musst du danach neu koppeln."
+  },
   "errProxyDown": "{host} antwortet nicht. Prüfe die Internetverbindung und die Adresse des Proxys.",
   "errProxyBusy": "Der Proxy nimmt gerade nichts mehr an. Versuch es in ein paar Minuten noch einmal.",
   "errProxyAddress": "Das ist keine gültige Adresse. Sie sieht zum Beispiel so aus: proxy.example.com",

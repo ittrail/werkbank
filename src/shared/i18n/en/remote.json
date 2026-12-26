@@ -29,8 +29,16 @@
   "levelViewHint": "Read histories, terminals, files and meetings. Nothing can be changed.",
   "levelWork": "Work",
   "levelWorkHint": "Start agents and write to them, use terminals, add files.",
-  "workWarn": "Anyone who can work here can use agents and terminals to do everything your Windows account can do, even outside the projects you picked. That includes the key of this Werkbank, which lets them pose as this PC to the other PCs you are connected to. Allow it for yourself and for people you would leave alone at your PC without locking it.",
+  "workWarn": {
+    "win32": "Anyone who can work here can use agents and terminals to do everything your Windows account can do, even outside the projects you picked. That includes the key of this Werkbank, which lets them pose as this PC to the other PCs you are connected to. Allow it for yourself and for people you would leave alone at your PC without locking it.",
+    "darwin": "Anyone who can work here can use agents and terminals to do everything your user account can do, even outside the projects you picked. That includes the key of this Werkbank, which lets them pose as this PC to the other PCs you are connected to. Allow it for yourself and for people you would leave alone at your PC without locking it.",
+    "linux": "Anyone who can work here can use agents and terminals to do everything your user account can do, even outside the projects you picked. That includes the key of this Werkbank, which lets them pose as this PC to the other PCs you are connected to. Allow it for yourself and for people you would leave alone at your PC without locking it."
+  },
   "workLost": "If you lose a phone or any other device that can work here, disconnect it under “Connections”. That takes effect at once.",
+  "limitsTitle": "What else can the other side see?",
+  "limits": "Limits of my Claude account",
+  "limitsHint": "How many percent are used and when they reset. The name or plan of the account is included, your email address never is.",
+  "theySeeLimits": "Can also see the limits of your Claude account.",
   "pickSearch": "Find a project",
   "pickLive": "Running only",
   "pickCount": "{n} of {all} selected",
@@ -178,6 +186,10 @@
     "one": "One character for “{title}” on {name} didn’t arrive. The terminal has ended there or is no longer shared with you.",
     "other": "{n} characters for “{title}” on {name} didn’t arrive. The terminal has ended there or is no longer shared with you."
   },
+  "errTypedAsked": {
+    "one": "One character for “{title}” on {name} wasn’t sent: the question there has changed since you saw it. Take a look and answer again.",
+    "other": "{n} characters for “{title}” on {name} weren’t sent: the question there has changed since you saw it. Take a look and answer again."
+  },
   "errTypedLost": {
     "one": "The connection to {name} dropped while you were typing. One character in “{title}” may not have arrived. Check before you type it again.",
     "other": "The connection to {name} dropped while you were typing. {n} characters in “{title}” may not have arrived. Check before you type them again."
@@ -195,12 +207,20 @@
   "errNotHere": "This only works on the other PC itself.",
   "errMixed": "This only works within one PC, not from one to another.",
   "errRunnable": "{file} is a program or launches one. Werkbank doesn’t open files like this when they come from another PC.",
-  "errNoVault": "Windows can’t store this PC’s key securely right now. Without that protection there are no connections.",
+  "errNoVault": {
+    "win32": "Windows can’t store this PC’s key securely right now. Without that protection there are no connections.",
+    "darwin": "The keychain can’t take this PC’s key right now. Without that protection there are no connections.",
+    "linux": "This PC’s key can’t be stored securely right now. Without that protection there are no connections."
+  },
   "errNotSavedThere": "The other computer can’t save anything right now, its drive may be full. The change only lasts there until Werkbank ends.",
   "damagedKept": "The file with your connections was damaged. All connections are still there, some settings may be missing. The original is in the data folder as {copy}.",
   "damagedPeers": "The file with your connections was damaged, so connections are off. Check the device list and the proxy, pair whatever is missing again, then turn connections back on. The original is in the data folder as {copy}.",
   "damagedIdentity": "The file with your connections was damaged, and this device’s identity could no longer be read. Pair all devices again. The original is in the data folder as {copy}.",
-  "errKeyUnreadable": "This PC’s stored key can’t be read, for example after a change of Windows account. Turn connections off and on again to create a new one. You’ll then have to pair every device again.",
+  "errKeyUnreadable": {
+    "win32": "This PC’s stored key can’t be read, for example after a change of Windows account. Turn connections off and on again to create a new one. You’ll then have to pair every device again.",
+    "darwin": "This PC’s stored key can’t be read, for example after a change of keychain. Turn connections off and on again to create a new one. You’ll then have to pair every device again.",
+    "linux": "This PC’s stored key can’t be read, for example after a change of keychain. Turn connections off and on again to create a new one. You’ll then have to pair every device again."
+  },
   "errProxyDown": "{host} isn’t answering. Check your internet connection and the proxy address.",
   "errProxyBusy": "The proxy isn’t accepting anything more right now. Try again in a few minutes.",
   "errProxyAddress": "That isn’t a valid address. It looks like this, for example: proxy.example.com",

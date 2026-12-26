@@ -1,0 +1,29 @@
+const fs = require('fs'), path = require('path'), { ipcRenderer } = require('electron'), { pathToFileURL } = require('url'), { Mp4 } = require('./mp4.js');
+const WORDS = 'const summe posten Rechnung Betrag return await Kunde 4711 function Übersicht if (a > b) { } // prüfen "Straße" größer als 12,50 € import from Tabelle Zeile Spalte'.split(' ');
+function zeichne(g, W, H, n, N) {
+  const roll = Math.min(n, N >> 1) * 3; let seed = 7; g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.fillStyle = '#1e1e1e'; g.fillRect(W >> 1, 0, W, H);
+  for (let r = 0; r * 18 < H; r++) for (const side of [0, 1]) { seed = (r + roll) * 131 + side * 7919 + 1; const f = () => (seed = seed * 16807 % 2147483647) / 2147483647; g.font = side ? '13px Consolas' : '13px "Segoe UI"'; let x = (side ? W >> 1 : 0) + 10 + Math.floor(f() * 4) * 16; while (x < (side ? W : W >> 1) - 90) { const t = WORDS[Math.floor(f() * WORDS.length)]; g.fillStyle = side ? ['#d4d4d4', '#569cd6', '#ce9178', '#6a9955'][Math.floor(f() * 4)] : ['#111', '#111', '#c00000', '#0050c8'][Math.floor(f() * 4)]; g.fillText(t, x, r * 18 + 14); x += g.measureText(t).width + 8; } }
+  if (n > N >> 1) { g.fillStyle = '#fff'; g.fillRect(100, 100, 400, 30); g.fillStyle = '#111'; g.font = '15px "Segoe UI"'; g.fillText('getippt: ' + 'abcdefghijklmnopqrstuvwxyz0123456789'.slice(0, n - (N >> 1)), 108, 120); }
+}
+module.exports = async ({ dir, w, h, fps }) => {
+  fs.mkdirSync(dir, { recursive: true }); const N = 40, c = new OffscreenCanvas(w, h), g = c.getContext('2d', { alpha: false, willReadFrequently: true }), roh = [], sleep = (n) => new Promise((r) => setTimeout(r, n));
+  for (let n = 0; n < N; n++) { zeichne(g, w, h, n, N); const d = g.getImageData(0, 0, w, h).data, b = new Uint8Array(d.length); for (let i = 0; i < d.length; i += 4) { b[i] = d[i + 2]; b[i + 1] = d[i + 1]; b[i + 2] = d[i]; b[i + 3] = 255; } roh.push(b); }
+  const last = async (f) => { const a = await ipcRenderer.invoke('cpu'), t = performance.now(); await f(); const s = (performance.now() - t) / 1000, b = await ipcRenderer.invoke('cpu'); return Object.keys(b).map((k) => [k, ((b[k] - (a[k] ?? 0)) / s * 100)]).filter(([, v]) => v > 0.3).map(([k, v]) => k + ' ' + v.toFixed(1)).join(', ') + ` (${s.toFixed(1)} s)`; };
+  const probe = async (name, cfg, q) => {
+    const f = path.join(dir, name + '.mp4'), fd = fs.openSync(f, 'w'); let mp4, err = '', kette = 0, warte = [];
+    const e = new VideoEncoder({ error: (x) => { err = x.message; }, output: (k, m) => { if (!mp4) mp4 = new Mp4({ video: { w, h, avcC: new Uint8Array(m.decoderConfig.description), farbe: m.decoderConfig.colorSpace }, takt: 1000 }, (b, at) => fs.writeSync(fd, b, 0, b.length, at ?? null)); const b = new Uint8Array(k.byteLength); k.copyTo(b); mp4.bild(b, Math.round(k.timestamp / 1000), k.type === 'key'); warte.push(performance.now() - start[Math.round(k.timestamp * fps / 1e6)]); } }), start = [];
+    const full = { codec: 'avc1.640033', width: w, height: h, framerate: fps, avc: { format: 'avc' }, latencyMode: 'realtime', ...cfg }; if (!(await VideoEncoder.isConfigSupported(full)).supported) { console.log(name, 'nicht unterstützt'); fs.closeSync(fd); return; } e.configure(full);
+    const l = await last(async () => { const t0 = performance.now(); for (let n = 0; n < N; n++) { start[n] = performance.now(); const v = new VideoFrame(roh[n], { format: 'BGRX', codedWidth: w, codedHeight: h, timestamp: Math.round(n * 1e6 / fps) }); e.encode(v, { keyFrame: n % (2 * fps) === 0, ...(q ? { avc: { quantizer: q } } : {}) }); v.close(); kette = Math.max(kette, e.encodeQueueSize); const d = t0 + (n + 1) * 1000 / fps - performance.now(); if (d > 0) await sleep(d); } await e.flush().catch((x) => { err ||= x.message; }); });
+    if (err) { console.log(name, err); fs.closeSync(fd); return; } mp4.schluss(Math.round(N * 1000 / fps)); fs.closeSync(fd); warte.sort((a, b) => a - b);
+    console.log(name.padEnd(12), await guete(f), 'Last', l, 'fertig nach ms', warte[N >> 1].toFixed(0), '/', warte.at(-1).toFixed(0), 'Schlange', kette, warte.length === N ? '' : 'NUR ' + warte.length + ' von ' + N + ' Bildern');
+  };
+  const v = document.createElement('video'); v.muted = true;
+  const guete = async (f) => { const wait = (n) => new Promise((ok, no) => { v.addEventListener(n, ok, { once: true }); v.addEventListener('error', () => no(new Error(v.error.message)), { once: true }); }); v.src = pathToFileURL(f).href + '?' + Math.random(); await wait('loadeddata'); const out = []; for (const n of [1, 10, 19, 25, 39]) { const p = wait('seeked'); v.currentTime = (n + 0.5) / fps; await p; g.drawImage(v, 0, 0); const d = g.getImageData(0, 0, w, h).data, r = roh[n]; let s = 0; for (let i = 0; i < d.length; i += 4) { const y = 0.2126 * (d[i] - r[i + 2]) + 0.7152 * (d[i + 1] - r[i + 1]) + 0.0722 * (d[i + 2] - r[i]); s += y * y; } out.push(10 * Math.log10(65025 / (s / (d.length / 4)))); } return `${(fs.statSync(f).size / 1024).toFixed(0).padStart(6)} kB  Helligkeit PSNR ${out.map((x) => x.toFixed(1)).join(' ')} dB `; };
+  const hw = { hardwareAcceleration: 'prefer-hardware', bitrateMode: 'quantizer' }, sw = { hardwareAcceleration: 'prefer-software', bitrateMode: 'variable' };
+  if (process.env.NUR) { for (const [n, x] of Object.entries(JSON.parse(process.env.NUR))) await probe(n, x, x.q); return; }
+  for (const q of [20, 24, 28]) await probe('karte-q' + q, hw, q);
+  for (const b of [4, 10]) await probe('soft-g-' + b + 'M', { ...sw, latencyMode: 'quality', bitrate: b * 1e6 });
+  await probe('karte-8M', { hardwareAcceleration: 'prefer-hardware', bitrateMode: 'variable', bitrate: 8e6 });
+  const rohf = path.join(dir, 'roh.bgrx'); { const fd = fs.openSync(rohf, 'w'); for (const b of roh) fs.writeSync(fd, b); fs.closeSync(fd); }
+  const alt = path.join(dir, 'alt.mp4'), t = await ipcRenderer.invoke('alt', rohf, alt); console.log('heute       ', await guete(alt), 'Last', t.trim()); fs.unlinkSync(rohf);
+};

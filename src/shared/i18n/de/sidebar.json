@@ -1,6 +1,6 @@
 {
   "jumpTo": "Springe zu …",
-  "boardTip": "Tafel mit allen Sitzungen (Strg+Umschalt+H)",
+  "boardTip": "Tafel mit allen Sitzungen ({keys})",
   "nextTip": "Springt zur nächsten Sitzung, die dich braucht",
   "done": "ist fertig",
   "moreOnBoard": "{n} weitere auf der Tafel",
@@ -34,6 +34,7 @@
   "addLink": "Link eintragen ({project})",
   "addContact": "Ansprechpartner eintragen ({project})",
   "addMeeting": "Aufnahme starten ({project})",
+  "addMeetingLink": "Vorhandene Aufnahme verknüpfen ({project})",
   "startRecording": "Aufnahme starten …",
   "linkRecording": "Vorhandene Aufnahme verknüpfen …",
 

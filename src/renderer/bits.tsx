@@ -1,12 +1,13 @@
 /** Kleine Bausteine, die überall vorkommen. */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { t, type Msg } from '../shared/i18n';
 import type { Project, Session } from '../shared/types';
 import { Icon } from './icons';
 import { PeerDot } from './RemotePane';
 import { setUi, showDialog, toast, useStore, api, type MenuItem } from './store';
 import { ICON_BUSY } from '../shared/title';
-import { age } from './format';
+import { age, keys, spoken } from './format';
+import { isMac } from './system';
 
 /** Die Projektmarke: gelochte Emaille-Scheibe mit zwei eingeschlagenen Buchstaben. */
 export function Token({ p, size = 24 }: { p?: Pick<Project, 'hue' | 'mark'> & Partial<Pick<Project, 'peer' | 'offline'>>; size?: number }) {
@@ -34,8 +35,19 @@ export function Age({ at }: { at: number }) {
   return <time className="age" dateTime={at ? new Date(at).toISOString() : undefined}>{age(at)}</time>;
 }
 
-export function IconButton({ n, label, onClick, active, disabled, className = '', mouseOnly }: { n: string; label: string; onClick: (e: React.MouseEvent) => void; active?: boolean; disabled?: boolean; className?: string; /** Abkürzung für die Maus; mit der Tastatur geht dasselbe über das Kontextmenü der Zeile */ mouseOnly?: boolean }) {
-  return <button type="button" className={`icon-btn ${className}`} title={label} aria-label={label} aria-pressed={active} tabIndex={mouseOnly ? -1 : undefined} disabled={disabled} onClick={onClick}><Icon n={n} /></button>;
+export function IconButton({ n, label, say, onClick, active, disabled, className = '', mouseOnly }: { n: string; label: string; /** Zum Vorlesen, wenn label Zeichen wie ⌘ enthält */ say?: string; onClick: (e: React.MouseEvent) => void; active?: boolean; disabled?: boolean; className?: string; /** Abkürzung für die Maus; mit der Tastatur geht dasselbe über das Kontextmenü der Zeile */ mouseOnly?: boolean }) {
+  return <button type="button" className={`icon-btn ${className}`} title={label} aria-label={say ?? label} aria-pressed={active} tabIndex={mouseOnly ? -1 : undefined} disabled={disabled} onClick={onClick}><Icon n={n} /></button>;
+}
+
+/** Tasten im laufenden Text. Zeichen wie ⌘ bekommen einen Namen zum Vorlesen. */
+export function KeyText({ k }: { k: string[] }) {
+  const seen = keys(...k), said = spoken(...k);
+  return seen === said ? <>{seen}</> : <><span aria-hidden="true">{seen}</span><span className="sr">{said}</span></>;
+}
+/** Dieselben als Taste gezeichnet, mehrere Möglichkeiten durch Beistrich getrennt. Ohne Zeichen bleibt es ein einziger Text, sonst rückten die Buchstaben um Bruchteile eines Punkts */
+export function Kbd({ k, title }: { k: string[] | string[][]; title?: string }) {
+  const all = (Array.isArray(k[0]) ? k : [k]) as string[][];
+  return <kbd title={title}>{isMac() ? all.map((x, i) => <Fragment key={i}>{i > 0 && ', '}<KeyText k={x} /></Fragment>) : all.map((x) => keys(...x)).join(', ')}</kbd>;
 }
 
 export function Button({ children, onClick, kind = 'plain', icon, disabled, type = 'button', title }: { children: ReactNode; onClick?: (e: React.MouseEvent) => void; kind?: 'plain' | 'main' | 'danger' | 'quiet'; icon?: string; disabled?: boolean; type?: 'button' | 'submit'; title?: string }) {

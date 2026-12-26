@@ -1,7 +1,7 @@
 {
   "name": "werkbank",
   "productName": "Werkbank",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "private": true,
   "license": "MIT",
   "homepage": "https://werkbank.ittrail.at",
@@ -20,7 +20,9 @@
     "setup:recorder": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-recorder.ps1",
     "pruefen": "node scripts/build.mjs && node test/ui-pruefung.mjs",
     "recorder": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-recorder.ps1",
-    "paket": "node scripts/build.mjs && node scripts/lizenzen.mjs && install-electron && electron-builder --win --x64 --publish never"
+    "paket": "node scripts/build.mjs && node scripts/lizenzen.mjs win32 && install-electron && electron-builder --win --x64 --publish never -c.electronDist=node_modules/electron/dist",
+    "paket:mac": "bash scripts/paket-mac.sh",
+    "paket:linux": "bash scripts/paket-linux.sh"
   },
   "dependencies": {
     "koffi": "3.5.1",

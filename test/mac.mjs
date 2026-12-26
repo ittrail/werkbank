@@ -1,87 +1,98 @@
-// Praxistest mit zwei wirklich getrennten Geräten: Werkbank auf diesem PC, dazu test/geraet.ts auf einem anderen Rechner per SSH. Beide sprechen nur über den Proxy.
-// Aufruf: node test/mac.mjs [Arbeitsordner] --auf=<Mac im SSH> --proxy=https://<eigener Proxy>   Drüben braucht es Node 22 und Python 3.
-import { spawn, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { build } from 'esbuild';
+// Praxistest am Mac mit dem gepackten Programm und einem sichtbaren Fenster: WERKBANK_EXE=…/Werkbank.app/Contents/MacOS/Werkbank node test/mac.mjs <Ordner für Bilder>
+// Eigenes Heimverzeichnis und eigener Schlüsselbund, damit weder die Verläufe noch die Schlüssel des Nutzers berührt werden. Seine Zwischenablage bleibt, die App bekommt für den Test eine eigene.
+// Was nur echte Tasten zeigen (feuert die Menüleiste zusätzlich zur Taste?), steht nicht hier, sondern in docs/FENSTER.md.
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createInterface } from 'node:readline';
 import { startApp } from './app.mjs';
 
-const args = process.argv.slice(2), opt = (n, d) => args.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3) ?? d, host = opt('auf'), url = opt('proxy');
-if (!host || !url) { console.error('Aufruf: node test/mac.mjs [Arbeitsordner] --auf=<Mac im SSH> --proxy=https://<eigener Proxy>'); process.exit(2); }
-const own = args.find((a) => !a.startsWith('--')), dir = own ?? fs.mkdtempSync(path.join(os.tmpdir(), 'werkbank-mac-')), ROOT = path.resolve(import.meta.dirname, '..'), FAR = 'src/werkbank-gegenstelle', t0 = Date.now();
+const pictures = path.resolve(process.argv[2] ?? 'bilder-mac'), real = os.homedir(), home = fs.mkdtempSync(path.join(real, '.wb-mac-')); // nicht unter /var/folders: Sitzungen in Temp-Ordnern zeigt Werkbank nicht
+fs.mkdirSync(pictures, { recursive: true });
 let bad = 0;
-const ok = (name, v, extra = '') => { if (!v) bad++; console.log(`${v ? 'OK   ' : 'FEHLT'} ${((Date.now() - t0) / 1000).toFixed(1).padStart(6)} s  ${name}${extra ? '  ' + extra : ''}`); return !!v; };
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), sha = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex');
-const until = async (f, ms = 30_000, step = 200) => { for (const e = Date.now() + ms; Date.now() < e; await sleep(step)) { const v = await Promise.resolve().then(f).catch(() => undefined); if (v) return v; } return undefined; };
+const t0 = Date.now(), ok = (name, v, extra = '') => { if (!v) bad++; console.log(`${v ? 'OK   ' : 'FEHLT'} ${((Date.now() - t0) / 1000).toFixed(1).padStart(6)} s  ${name}${extra ? '  ' + extra : ''}`); };
+const env = { HOME: home, CFFIXED_USER_HOME: home, WERKBANK_TEST: '', WERKBANK_LANG: 'de' }, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Das andere Gerät: jede Methode ist ein Befehl aus test/geraet.ts */
-function device() {
-  const p = spawn('ssh', ['-o', 'BatchMode=yes', host, `cd ${FAR} && exec node geraet.mjs lauf 'Werkstatt-Mac'`], { windowsHide: true }), open = new Map(); let n = 0, ready;
-  const up = new Promise((r) => { ready = r; });
-  createInterface({ input: p.stdout }).on('line', (l) => { let m; try { m = JSON.parse(l); } catch { return; } if (!m.n) return ready(true); const o = open.get(m.n); open.delete(m.n); if (m.e) o.no(new Error(JSON.stringify(m.e))); else o.ok(m.v); });
-  p.stderr.on('data', (d) => process.stderr.write(`[${host}] ${d}`)); p.on('exit', () => { ready(false); for (const o of open.values()) o.no(new Error('Gerät weg')); });
-  return new Proxy({ up, kill: () => p.kill() }, { get: (t, k) => (k in t ? t[k] : k === 'then' ? undefined : (...a) => new Promise((yes, no) => { open.set(++n, { ok: yes, no }); p.stdin.write(JSON.stringify({ n, do: k, a }) + '\n'); })) });
+// Heimverzeichnis: ein Projekt, zwei Sitzungen mit langem Verlauf, die Shell findet dieselben Programme wie sonst
+const root = path.join(home, 'Projekte/seilbahn-leitstand'), history = path.join(home, '.claude/projects', root.replace(/[^a-zA-Z0-9]/g, '-')), sid = randomUUID();
+fs.mkdirSync(root, { recursive: true }); fs.mkdirSync(history, { recursive: true }); fs.mkdirSync(path.join(home, 'Library/Preferences'), { recursive: true });
+fs.writeFileSync(path.join(root, 'package.json'), '{"name":"seilbahn-leitstand","scripts":{"dev":"node server.js"}}');
+if (fs.existsSync(path.join(real, '.zshenv'))) fs.copyFileSync(path.join(real, '.zshenv'), path.join(home, '.zshenv'));
+{
+  const at = Date.now() - 3 * 3600_000, lines = [], line = (o, m) => lines.push(JSON.stringify({ parentUuid: null, isSidechain: false, cwd: root, sessionId: sid, entrypoint: 'cli', timestamp: new Date(at + m * 60_000).toISOString(), ...o }));
+  for (let i = 0; i < 12; i++) {
+    line({ type: 'user', uuid: randomUUID(), message: { role: 'user', content: `Meldung ${i + 1}: gruppier die Störmeldungen nach Stütze ${i + 1}` } }, i * 10);
+    line({ type: 'assistant', uuid: randomUUID(), requestId: `req_${i}`, message: { id: `msg_${i}`, model: 'claude-opus-5-6', role: 'assistant', content: [{ type: 'text', text: `Stütze ${i + 1} ist fertig.\n\n1. Zusammengefasst\n2. Sortiert\n\nDie Rohdaten bleiben erhalten.` }], usage: { input_tokens: 40, output_tokens: 900 } } }, i * 10 + 4);
+  }
+  // Ohne Titel und ohne Eintrag in der Liste der Prompts gälte sie als nie benutzt
+  lines.push(JSON.stringify({ type: 'ai-title', aiTitle: 'Störmeldungen nach Stütze', sessionId: sid }));
+  fs.writeFileSync(path.join(history, `${sid}.jsonl`), lines.join('\n') + '\n');
 }
+const bund = path.join(home, 'bau.keychain-db'), security = (...a) => execFileSync('security', a, { env: { ...process.env, ...env }, stdio: 'pipe' });
+security('create-keychain', '-p', 'probe', bund); security('set-keychain-settings', bund); security('unlock-keychain', '-p', 'probe', bund); security('list-keychains', '-d', 'user', '-s', bund); security('default-keychain', '-d', 'user', '-s', bund);
 
-const ALL = { projects: 'alle', ids: [], level: 'arbeiten' };
-let far, w;
+const { app, page, log, wb, state } = await startApp(path.join(home, 'Werkbank'), env);
+const wait = (fn, arg, ms = 20_000) => page.waitForFunction(fn, arg, { timeout: ms }).then(() => true, () => false), main = (fn, arg) => app.evaluate(fn, arg);
+const until = async (f, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (await f()) return true; return false; };
+const keys = (keyCode, ...modifiers) => main(({ BrowserWindow }, e) => { const w = BrowserWindow.getAllWindows()[0].webContents; w.sendInputEvent({ type: 'keyDown', ...e }); w.sendInputEvent({ type: 'keyUp', ...e }); }, { keyCode, modifiers });
+const seen = () => main(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible());
+/** Nur unser Fenster, samt Ampel, nichts sonst vom Bildschirm */
+const shot = async (name) => { const id = await main(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getMediaSourceId().split(':')[1]); await sleep(500); try { execFileSync('screencapture', ['-x', '-o', `-l${id}`, path.join(pictures, `${name}.png`)]); } catch (e) { console.log(`Bild ${name}: ${e.message}`); } };
+const menu = (label) => main(({ Menu }, l) => { const find = (m) => { for (const i of m.items) { if (i.label === l) return i; const s = i.submenu && find(i.submenu); if (s) return s; } }; const i = find(Menu.getApplicationMenu()); i?.click(); return !!i; }, label);
+const panels = () => page.evaluate(() => window.__werkbank.dock().panels.length);
 try {
-  await build({ entryPoints: [path.join(ROOT, 'test/geraet.ts')], outfile: path.join(dir, 'geraet.mjs'), bundle: true, platform: 'node', format: 'esm', target: 'node22', logLevel: 'warning', external: ['electron'] });
-  spawnSync('ssh', ['-o', 'BatchMode=yes', host, `mkdir -p ${FAR} && rm -rf ${FAR}/lauf`], { windowsHide: true });
-  spawnSync('scp', ['-o', 'BatchMode=yes', '-q', 'geraet.mjs', `${host}:${FAR}/`], { cwd: dir, windowsHide: true });
-  far = device(); w = await startApp(path.join(dir, 'pc'), { WERKBANK_LANG: 'de' });
-  const api = (m, ...a) => w.page.evaluate(([m, a]) => window.werkbank[m](...a), [m, a]), peer = () => w.state((s) => s.remote.peers[0]);
-  const it = (await far.up) && await far.wer(); if (!ok('Anderes Gerät läuft', it, JSON.stringify(it))) throw new Error('ohne zweites Gerät kein Test');
-  const mine = await api('createProject', { name: 'werkbank', root: ROOT });
-  const set = [await api('remoteSetup', { deviceName: 'Windows-PC', proxy: url, ...(opt('code-datei') ? { code: fs.readFileSync(opt('code-datei'), 'utf8').trim() } : {}) }), await far.setup({ proxy: url })]; // der Mac bekommt den Zugangscode nur über den Link
-  for (const r of set) if (!r.ok) throw new Error(`Einrichten: ${JSON.stringify(r.error)}`); // sonst liefe der Test über den Proxy aus der Vorgabe weiter statt über den verlangten
+  await main(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 60, y: 60, width: 1440, height: 900 }));
+  ok('Das Fenster ist zu sehen', await until(seen));
+  ok('Die Sitzung aus dem Verlauf steht in der Liste', await wait((id) => window.__werkbank.state().sessions.some((s) => s.id === id), sid, 60_000));
+  const bar = await page.evaluate(() => { const e = document.createElement('div'); e.style.cssText = 'position:fixed;left:env(titlebar-area-x,-1px);height:env(titlebar-area-height,-1px);width:1px'; document.body.append(e); const r = e.getBoundingClientRect(); e.remove(); const first = document.querySelector('.titlebar button').getBoundingClientRect(); return { x: r.x, h: r.height, first: first.x }; });
+  ok('Titelleiste lässt der Ampel Platz', bar.x > 50 && bar.h === 43 && bar.first >= bar.x, JSON.stringify(bar));
+  ok('Schriften sind geladen', await page.evaluate(() => ['700 14px "Werkbank DIN"', '14px "Werkbank Mono"'].every((f) => document.fonts.check(f)) && [...document.fonts].filter((f) => f.status === 'loaded').length >= 3));
+  await shot('1-tafel');
+  const labels = await main(({ Menu }) => Menu.getApplicationMenu().items.map((i) => i.label));
+  ok('Menüleiste auf Deutsch', labels[0] === 'Werkbank' && labels.length === 6 && labels.includes('Bearbeiten'), labels.join(', '));
 
-  const inv = await api('remoteInvite', ALL); ok('Einladung über den Proxy im Internet', inv.ok, inv.ok ? inv.link.split('#')[0] : JSON.stringify(inv.error));
-  const j = await far.join(inv.link, ALL), here = await until(() => w.state((s) => s.remote.pairing?.code)), there = await until(async () => (await far.remote()).pairing?.code);
-  ok('Beide Geräte zeigen dieselben Ziffern', j.ok && here && here === there, `${here} = ${there}`);
-  await api('remoteConfirm', true); await far.confirm(true);
-  ok('Gekoppelt und verbunden', await until(async () => (await peer())?.status === 'verbunden' && (await far.remote()).peers[0]?.status === 'verbunden'), `${(await peer())?.name} / ${(await far.remote()).peers[0]?.name}`);
-  const R = await until(() => w.state((s) => s.projects.find((p) => p.peer)?.id)), theirs = await until(async () => { const l = await far.projects(); return l.length && l; });
-  ok('Jeder sieht die Projekte des anderen', R && theirs?.some((p) => p.name === 'werkbank'), `hier 1 vom Mac, dort ${theirs?.length} von diesem PC`);
+  await wb('openSession', sid);
+  ok('Der Verlauf geht auf', await wait(() => document.querySelectorAll('.turn.you').length > 3));
+  const top = () => page.evaluate(() => { const b = document.querySelector('.reader-scroll').getBoundingClientRect().top; return [...document.querySelectorAll('.turn.you')].find((e) => Math.abs(e.getBoundingClientRect().top - b - 14) < 3)?.querySelector('p')?.textContent ?? ''; });
+  const hop = async (n) => { await page.locator('.hops button').nth(n).click(); await sleep(150); return top(); }, a = await hop(0), b = await hop(0), c = await hop(1);
+  ok('Die Sprungknöpfe gehen von Nachricht zu Nachricht', !!a && !!b && a !== b && c === a, [a, b, c].map((x) => x.slice(0, 11)).join(' | '));
+  await shot('2-verlauf');
 
-  // Dieser PC bedient den Mac
-  await w.page.evaluate(() => { window.__term = {}; window.werkbank.onTermData((i, d) => { window.__term[i] = (window.__term[i] ?? '') + d; }); });
-  const out = (id) => w.page.evaluate((i) => window.__term[i] ?? '', id), root = R.replace(/^@[^~]+~/, '');
-  const shell = async () => { await w.page.evaluate(([p, c]) => window.__werkbank.openShell(p, c), [R, root]); return until(() => w.page.evaluate(() => window.__werkbank.dock().panels.filter((p) => p.id.startsWith('t:')).at(-1)?.params.ptyId)); };
-  const sh = await shell(); await until(async () => /\$ /.test(await out(sh)));
-  await api('write', sh, 'uname -sm\n'); ok('Terminal auf dem Mac, bedient von hier', await until(async () => /Darwin arm64/.test(await out(sh)), 15_000), (await out(sh)).slice(-60).replace(/\s+/g, ' '));
-  const lat = []; for (let i = 0; i < 15; i++) { const n = (await out(sh)).length, a = performance.now(); await api('write', sh, 'x'); await until(async () => (await out(sh)).length > n, 5000, 5); lat.push(performance.now() - a); } lat.sort((a, b) => a - b);
-  ok('Tippen über das Internet ist flott', lat[7] < 400, `Median ${Math.round(lat[7])} ms je Taste, längstens ${Math.round(lat.at(-1))}`);
-
-  // Der Mac bedient diesen PC
-  const W = theirs.find((p) => p.name === 'werkbank').id, ps = await far.call('openShell', [{ projectId: W, cwd: ROOT, cols: 100, rows: 30 }]);
-  if (ok('PowerShell auf diesem PC, geöffnet vom Mac', ps?.ok, JSON.stringify(ps?.error ?? ''))) {
-    await far.call('viewing', [[ps.ptyId], '']); await until(async () => /PS /.test(await far.seen(ps.ptyId)), 60_000);
-    await far.call('write', [ps.ptyId, 'echo ("vom" + "mac" + $env:OS)\r']); ok('… und vom Mac aus bedient', await until(async () => /vommacWindows_NT/.test(await far.seen(ps.ptyId)), 20_000));
+  await page.evaluate((r) => window.werkbank.createProject({ name: 'Seilbahn Leitstand', root: r }), root); await wait((r) => window.__werkbank.state().projects.some((p) => p.root === r), root);
+  await wb('openShell', await state((x, r) => x.projects.find((p) => p.root === r)?.id, root), root);
+  const pty = await page.waitForFunction(() => window.__werkbank.dock().activePanel?.params?.ptyId, null, { timeout: 15_000 }).then((h) => h.jsonValue(), () => ''); ok('Eine Eingabezeile geht auf', !!pty, pty);
+  if (pty) {
+    await sleep(1500); const text = async () => (await wb('termText', pty)).join('\n'), type = async (x) => { await page.evaluate(([id, d]) => window.werkbank.write(id, d), [pty, x]); await sleep(900); return text(); };
+    const said = await type('echo "WO=$(basename $(pwd))"; which node claude; echo "ZEICHEN=äöü€"\r');
+    ok('Sie steht im Projektordner und kennt die Programme', said.includes('WO=seilbahn-leitstand') && /\/node$/m.test(said) && /\/claude$/m.test(said)); ok('Umlaute kommen an', said.includes('\nZEICHEN=äöü€'));
+    // Einfügen kommt am Mac als Ereignis von ⌘V und aus der Menüleiste. Genau einmal, und nie aus der Zwischenablage des Nutzers
+    await main(({ clipboard }) => { Object.assign(clipboard, { readText: async () => 'einmal-eingefügt ', has: async () => false, read: async () => [], writeText: async (x) => { globalThis.copied = x; } }); });
+    await page.locator('.xterm-helper-textarea').last().focus(); await main(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.paste()); await sleep(900);
+    const n = (await text()).split('einmal-eingefügt').length - 1; ok('Einfügen kommt genau einmal an', n === 1, `${n}-mal`); await shot('6-terminal'); await type('\x03');
   }
 
-  // Dateien, in beide Richtungen
-  const big = path.join(dir, 'gross.bin'); fs.writeFileSync(big, Buffer.alloc(20 << 20, 'werkstatt ')); let a = performance.now(); const [up] = await api('addAssets', R, [big]);
-  const got = (await far.received())[0]; ok('20 MB zum Mac, Byte für Byte gleich', up && got?.sha === sha(big), `${(20 / ((performance.now() - a) / 1000)).toFixed(1)} MB/s`);
-  const back = await far.send(W, 20); ok('20 MB vom Mac, Byte für Byte gleich', back.there && fs.existsSync(back.there) && sha(back.there) === back.sha, `${(20 / (back.ms / 1000)).toFixed(1)} MB/s`);
+  // Der rote Knopf und ⌘W ohne Tab: Das Fenster geht, die App bleibt, das Dock holt es zurück
+  await page.evaluate(() => { for (const p of [...window.__werkbank.dock().panels]) p.api.close(); });
+  await main(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close()); ok('Der rote Knopf schließt nur das Fenster', await until(async () => !(await seen())) && app.process().exitCode === null);
+  await main(({ app }) => app.emit('activate')); ok('Ein Klick aufs Dock holt es zurück', await until(seen));
+  for (let i = await panels(); i > 0; i--) { await keys('W', 'meta'); await sleep(250); }
+  ok('⌘W schließt erst die Tabs', (await panels()) === 0 && (await seen())); await keys('W', 'meta'); ok('… und ohne Tab das Fenster', await until(async () => !(await seen())));
+  ok('Die Menüleiste holt es zurück und öffnet die Einstellungen', (await menu('Einstellungen …') || await menu('Einstellungen')) && await until(seen) && await wait(() => !!document.querySelector('dialog[open]'))); await shot('3-einstellungen');
+  await page.keyboard.press('Escape'); await wait(() => !document.querySelector('dialog[open]'));
+  await keys('/', 'meta'); ok('⌘/ zeigt die Tasten', await wait(() => !!document.querySelector('dialog[open] kbd'))); await shot('4-tasten'); await page.keyboard.press('Escape');
 
-  // Rechte, Abriss, Trennen
-  const id = (await peer()).id; await api('remoteUpdate', id, { share: { ...ALL, level: 'lesen' } }); await until(async () => (await far.projects())[0]?.level === 'lesen');
-  const no = await far.call('openShell', [{ projectId: W, cwd: ROOT, cols: 80, rows: 20 }]); ok('„Nur ansehen“ gilt auch für den Mac', no && !no.ok, no?.error?.k); await api('remoteUpdate', id, { share: ALL });
-  far.kill(); ok('Mac plötzlich weg: hier steht „offline“', await until(async () => (await peer()).status !== 'verbunden', 100_000), (await peer()).status);
-  far = device(); await far.up; ok('Mac wieder da: von selbst verbunden', await until(async () => (await peer()).status === 'verbunden' && (await far.remote()).peers[0]?.status === 'verbunden', 60_000));
-  const again = await shell(); await api('write', again, 'echo wieder$((40+2))\n'); ok('… und benutzbar', await until(async () => /wieder42/.test(await out(again)), 20_000));
-  far.kill(); await until(async () => (await peer()).status !== 'verbunden', 100_000); await api('remoteRemove', id); ok('Hier getrennt, während der Mac aus ist', await until(() => w.state((s) => !s.remote.peers.length && !s.projects.some((p) => p.peer))));
-  far = device(); await far.up; ok('Der Mac erfährt es beim nächsten Start', await until(async () => (await far.remote()).peers[0]?.status === 'getrennt', 60_000));
-  const noise = w.log.join('').split('\n').filter((l) => /SEITE|KONSOLE|Uncaught|Unhandled|Unerwartet/.test(l)); ok('Keine Fehler im Protokoll', !noise.length, noise.slice(0, 2).join(' / ').slice(0, 300));
-} catch (e) { ok('Ablauf', false, e.stack); }
-finally {
-  await Promise.race([far?.end().catch(() => {}), sleep(3000)]); far?.kill(); await w?.app.close().catch(() => {});
-  spawnSync('ssh', ['-o', 'BatchMode=yes', host, `rm -rf ${FAR}/lauf ${FAR}/geraet.mjs && rmdir ${FAR}`], { windowsHide: true });
-  if (!own) { await sleep(1500); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); }
-}
-console.log(bad ? `${bad} Prüfungen fehlgeschlagen.` : 'Alle Prüfungen bestanden.');
-process.exit(bad ? 1 : 0);
+  // Vollbild und zurück: Der Platz für die Ampel verschwindet und kommt wieder
+  await main(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setFullScreen(true)); ok('Vollbild', await until(() => main(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen()))); await sleep(1500);
+  await main(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close()); ok('Schließen im Vollbild geht auch', await until(async () => !(await seen()), 12_000)); await main(({ app }) => app.emit('activate')); await until(seen);
+  await main(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 60, y: 60, width: 1440, height: 900 })); await wb('openSession', sid); await page.evaluate(() => window.werkbank.saveSettings({ theme: 'nacht' })); await wait(() => document.documentElement.dataset.theme === 'nacht'); await sleep(600); await shot('5-nacht');
+
+  // SIGTERM fragt nicht nach und räumt auf
+  const proc = app.process(), gone = new Promise((r) => proc.once('exit', (code) => r(code ?? 'Signal'))); proc.kill('SIGTERM');
+  ok('SIGTERM beendet ohne Rückfrage', (await Promise.race([gone, sleep(15_000).then(() => 'läuft noch')])) !== 'läuft noch');
+  const saved = JSON.parse(fs.readFileSync(path.join(home, 'Werkbank/werkbank.json'), 'utf8')); ok('Alles ist gesichert', saved.settings?.theme === 'nacht');
+} catch (e) { bad++; console.log('ABBRUCH', e.message.slice(0, 600)); await shot('fehler').catch(() => {}); app.process().kill('SIGTERM'); await sleep(3000); }
+const errors = log.join('').split('\n').filter((l) => /SEITE|KONSOLE|LADEFEHLER|Unerwartet|Error/.test(l)); ok('Keine Fehler im Protokoll', !errors.length, errors.slice(0, 5).join(' / ').slice(0, 700));
+try { security('delete-keychain', bund); } catch { /* schon weg */ }
+fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+console.log(bad ? `${bad} Prüfungen fehlgeschlagen.` : 'Alle Prüfungen bestanden.'); process.exit(bad ? 1 : 0);

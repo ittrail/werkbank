@@ -1,10 +1,13 @@
 // Prüft die Aufnahme-Engine ohne Ton und ohne Einblendungen. Das Eingabeprotokoll ist eine Attrappe (WERKBANK_TEST in inputlog.py) und schreibt nichts mit. Aufgenommen wird nur ein eigenes kleines Fenster oben links: Aufruf node test/recorder.mjs <Zielordner> [Name eines Loopback-Geräts]
 // Mit der Umgebungsvariable AUFNAHME=<Pfad zu aufnahme.exe> wird das fertig gepackte Programm geprüft.
+// Mit --neu ist der Recorder ohne Python dran (recorder-neu.mjs, braucht npm run build).
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { player } from './abspieler.mjs';
+
+if (process.argv.includes('--neu')) { await import('./recorder-neu.mjs'); process.exit(); }
 
 const [parent, loopback = ''] = process.argv.slice(2), home = path.resolve(import.meta.dirname, '../recorder');
 fs.mkdirSync(parent, { recursive: true });

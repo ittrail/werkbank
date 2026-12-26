@@ -1,0 +1,3 @@
+// Zeigt nur das Testfenster: nurfenster.js <b> <h> <s>
+const { app, BrowserWindow } = require('electron'), path = require('path'), os = require('os'); app.setPath('userData', path.join(os.tmpdir(), 'wb-probe-rec'));
+app.whenReady().then(async () => { const [w, h, s] = process.argv.slice(2).map(Number), t = new BrowserWindow({ x: 0, y: 0, width: w, height: h, useContentSize: true, show: false, frame: false, roundedCorners: false, focusable: false, skipTaskbar: true, hasShadow: false, webPreferences: { backgroundThrottling: false } }); t.setAlwaysOnTop(true, 'screen-saver'); t.setIgnoreMouseEvents(true); await t.loadFile('testfenster.html'); t.showInactive(); setTimeout(() => console.log('da'), 400); setTimeout(() => app.exit(0), s * 1000); });

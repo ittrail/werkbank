@@ -1,0 +1,26 @@
+/* Zeitpläne eines Projekts und der Hinweis am Limit */
+.plans li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 14px; align-items: start; padding: 13px 0; border-bottom: 1px solid var(--linie); }
+input.plan-on { width: 24px; height: 24px; margin-top: 1px; }
+.plan-main { display: grid; gap: 3px; }
+.plan-main h3 { font-size: 17px; margin: 0; overflow-wrap: anywhere; }
+.plan-main .big-link { font: inherit; text-align: left; min-height: 28px; }
+.plan-main > p > .soft { margin-left: 12px; }
+.plans li.off h3, .plans li.off .plan-main > p { color: var(--ink2); }
+.plan-run { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-size: 13px; color: var(--ink2); max-width: 78ch; }
+.plan-run.bad > span:first-child { color: var(--rot); font-weight: 600; }
+.plan-main details { font-size: 13px; }
+.plan-main summary { width: fit-content; min-height: 24px; color: var(--ink2); cursor: pointer; }
+.plan-main summary:hover { color: var(--ink); }
+.plan-main details .plan-run { padding: 3px 0 3px 14px; }
+.plan-next { min-height: 18px; }
+.plan-days { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.plan-days legend { font: 600 14px var(--schrift); margin-bottom: 5px; }
+.plan-days label { position: relative; min-width: 46px; min-height: 34px; display: grid; place-items: center; padding: 0 10px; border-radius: 6px; background: var(--tisch3); }
+.plan-days label:hover { background: var(--linie); }
+.plan-days input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.plan-days label:has(:checked) { background: var(--gruen); color: var(--auf-gruen); font-weight: 600; }
+.plan-days label:has(:focus-visible) { outline: 2px solid var(--fokus); outline-offset: 2px; }
+
+.limit-note { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 24px; padding: 8px 16px; background: var(--schild); color: var(--schild-ink); }
+.limit-note input { accent-color: var(--schild-ink); }
+.limit-note .check { cursor: pointer; }

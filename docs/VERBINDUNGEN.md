@@ -168,8 +168,8 @@ Hat ein alter Proxy eine Trennung angenommen, bleibt sie auch nach seinem Update
 | `POST /ruf/<methode>` | ein Api-Aufruf, Argumente als JSON-Liste |
 | `POST /ruf/submit` | schickt Claude einen Auftrag: einfügen und Enter, aber nie auf eine offene Frage (unten) |
 | `POST /ruf/openSession` | weckt eine Sitzung, auf Wunsch mit einer Nachricht (unten) |
-| `POST /eingabe` | Dauerstrom aufwärts für `write`, `resize`, `viewing`: Reihenfolge bleibt erhalten. Zurück kommt `{a:n}`, manchmal mit `no` (unten) |
-| `GET /terminal/<id>` | erst der bisherige Inhalt, dann laufend; Zeilen `{n}` oder `{w}`, `{v}`, dann `{d}` oder `{s:[spalten,zeilen]}`, am Ende `{e}` (unten) |
+| `POST /eingabe` | Dauerstrom aufwärts für `write`, `resize`, `viewing`: Reihenfolge bleibt erhalten. Zurück kommt `{a:n}`, manchmal mit `no` oder `q` (unten) |
+| `GET /terminal/<id>` | erst der bisherige Inhalt, dann laufend; Zeilen `{n}` oder `{w}`, `{v}`, dann `{d}`, `{s:[spalten,zeilen]}` oder `{q}`, am Ende `{e}` (unten) |
 | `GET /datei/<art>/<id>[/<pfad>]` | Dateien mit `Range` |
 | `PUT /ablage` | Datei hochladen, Antwort ist der Pfad drüben |
 | `POST /tcp/<port>` | Tunnel zu einer Web-App; nur Ports, die im freigegebenen Stand als App stehen |
@@ -187,7 +187,7 @@ Das ist eine Ergänzung, die Protokollnummer bleibt 1; eine ältere Werkbank üb
 Vor dieser Ergänzung gab es Werkbank nur für Windows. Der Client merkt es sich (`PeerRecord.system`) und nennt es auch offline (`PeerInfo.system`). Terminals brauchen es:
 Hinter ConPTY schickt Windows den Schirm nach einer neuen Größe selbst noch einmal, unter Linux und macOS ordnet ihn das Terminal. Die Protokollnummer bleibt 1.
 
-`can` ist eine Liste von Wörtern für das, was dieser Host über den Anfang hinaus beherrscht. Bisher gibt es `submit`. Fehlt sie oder ist es keine Liste, gilt sie als leer; unbekannte Wörter überliest der Client.
+`can` ist eine Liste von Wörtern für das, was dieser Host über den Anfang hinaus beherrscht. Bisher gibt es `submit`, `verbrauch` (`POST /ruf/usage` und Konten im Stand, siehe `docs/VERBRAUCH.md`), `antworten` (`POST /ruf/searchAnswers`, siehe `docs/SUCHE.md`) und `plan` (`plans` im Stand, `limit` je Sitzung und die Aufrufe dazu, siehe `docs/ZEITPLAN.md`). Fehlt sie oder ist es keine Liste, gilt sie als leer; unbekannte Wörter überliest der Client.
 
 **Auftrag abschicken:** `POST /ruf/submit` mit `[<Terminal>, <Text>]`, wenn `can` das Wort `submit` enthält; sonst bleibt es beim Tippen über `write`.
 Wer Text und Enter selbst tippt, sieht den Stand des Hosts verzögert. Geht in diesem Augenblick eine Freigabe auf, kann das Enter „1. Ja“ bestätigen, und Claude führt etwas aus, dem niemand zugestimmt hat. Nur der Host kann unmittelbar davor nachsehen.
@@ -234,6 +234,21 @@ geht die Nachricht denselben Weg wie bei `submit`, mit derselben Prüfung auf ei
 - **Angekommen, aber abgelehnt:** Ist das Terminal eben zu Ende gegangen oder nicht mehr freigegeben, nennt die Bestätigung die Nummern dieser `write`: `{a:12, no:[11,12]}`. Auch das wird gemeldet. Nach einem Abriss kommen die letzten
   50 noch einmal; Nummern, auf die der Client nicht mehr wartet, überliest er. Eine Ergänzung: Ein älterer Host schweigt dazu, ein älterer Client überliest es.
 
+**Eine Taste gilt der Frage, die man sieht** (`src/kern/fragen.ts`). Sehen zwei Geräte dieselbe Sitzung, hat eines Frage 1 vielleicht schon beantwortet, während das andere sie noch zeigt.
+Dessen „1“ erteilte sonst die nächste Freigabe, die dort noch niemand gesehen hat, oder stünde am Anfang des nächsten Auftrags. Eine Ergänzung, die Protokollnummer bleibt 1:
+
+- Der Host schickt im Strom von `/terminal` eine Marke, sobald eine Frage 300 ms ruhig dasteht (malt Claude ohne Pause weiter, eine Sekunde nach dem ersten Bild; bringt eine Taste kein neues Bild, nach drei Sekunden).
+  Vorher ist alles Ausgegebene schon hinaus: Wer die Marke hat, hat auch das Bild. Fragt Claude nichts mehr, kommt `{q:''}`; nach einem Abriss kommt die geltende Marke noch einmal.
+- Der Client schickt sie mit jedem `write` zurück, als Viertes in der Zeile: `[12, 'write', [<Terminal>, '1'], {q:'<Marke>'}]`, ohne Frage `q:''`. `once:true` steht bei einer Antwort, die nur dieser Frage gelten soll (Antworttasten der Apps).
+- Der Host vergleicht unmittelbar vor dem Schreiben, mit einem frischen Blick in Claudes Statusdatei: dieselbe Frage, und seither kam keine Eingabe von einem anderen Gerät. Sonst ist nichts geschrieben, und die Quittung nennt die Nummer: `{a:12, q:[12]}`.
+  Ist gerade nichts offen, darf Getipptes hinein, eine Antwort mit `once` nicht; ebenso wenig eine Taste für eine Frage, die eben jemand anderes beantwortet hat.
+- Eigene Tasten entwerten die eigene Marke nicht, sonst käme beim Tippen jedes zweite Zeichen zurück. Eine Antwort mit `once` gilt genau einmal. Was ein Terminal von selbst schickt (Kennung, Blick, Maus), prüft niemand.
+- Beim Start gibt es noch keine Angabe von Claude, vielleicht fragt es nach dem Ordner. Vorausgetipptes darf hinein, eine Antwort mit `once` nur mit Marke.
+- Am Fenster des Hosts selbst gilt eine kleinere Regel: Hat zuletzt ein anderes Gerät geantwortet und die nächste Frage steht noch keine 300 ms da, verfällt die Taste. Sonst ist es ein Terminal wie jedes andere.
+- Ein älterer Host überliest das Vierte, ein älterer Client schickt keines: Dann gilt eine Taste wie bis 1.2.1 dem, was gerade gefragt wird.
+- **Gemessen** mit Claude 2.1.358 unter Windows: Die Marke kam 324 und 331 ms, nachdem die Frage in der Datei stand. Nach der Antwort am PC wurde dieselbe Antwort vom zweiten Gerät nach 0, 100, 400 und 900 ms jedes Mal abgelehnt.
+  Offen bleibt der Augenblick zwischen der Prüfung und der Taste, die durch die Konsole bei Claude ankommt. Und dass ein Bild auf einem Gerät steht, heißt nicht, dass es jemand gelesen hat; darum behalten die Apps ihre eigene Sperre nach einer Antwort.
+
 **Lebt ein Terminal noch?** Das sagt die Liste aus `terms`, nicht die Leitung zum Terminal. An einem Tab im Hintergrund hängt keine Leitung, und ein Ende während eines Abrisses oder eines Neustarts der Quelle meldet niemand nach.
 Die Werkbank fragt die Liste darum auf jeder neuen Leitung ab und immer, wenn sich Freigabe, Projekte oder laufende Sitzungen geändert haben, und vergleicht sie mit allem, was ihre Oberfläche offen hält:
 
@@ -250,6 +265,7 @@ Die Werkbank fragt die Liste darum auf jeder neuen Leitung ab und immer, wenn si
 | `{w:id}` | derselbe Strom geht weiter, ab der Stelle aus dem Kopf `x-ab: <id>:<Stelle>` |
 | `{v:N}` | folgt genau einmal auf jedes `n` und `w`, vor dem ersten Inhalt: Bis zur Stelle N ist es Verlauf, danach läuft es |
 | `{d:text}`, `{s:[spalten,zeilen]}` | Ausgabe und neue Größe |
+| `{q:marke}` | die Frage mit dieser Marke ist jetzt zu sehen, `''` = keine mehr (oben). Zählt nicht mit |
 | `{e:code}` | das Programm ist beendet |
 
 N zählt wie `x-ab` ab dem Anfang des Stroms: jede Einheit eines Textes in UTF-16 eins, eine Größe eins. Ein `{d}` kann über N hinausreichen. Nach `{w}` ist N mindestens die Stelle aus `x-ab`; sind beide gleich,
@@ -287,6 +303,8 @@ Der Stand reist als Unterschied je Eintrag, höchstens alle 400 ms, nie als ganz
 - **Farbe, Anheften, Ausblenden** eines entfernten Projekts sind Ansichtssache und bleiben lokal.
 - **Terminalgröße:** Wer zuletzt tippt oder hineinklickt, bestimmt sie. Die anderen sehen das Terminal in dieser Größe. Eine Größe, die ohne Leitung oder bei „nur ansehen“ nicht hinausging, schickt der Client einmal nach.
 - **Speicheranzeige und Aufräumen** zählen diesen PC; entfernte sind im Aufräumen als eigene Gruppe wählbar.
+- **Verbrauch:** Tokens zählt jeder PC selbst und nennt nur Summen seiner freigegebenen Projekte. Limits des Claude-Kontos zeigt er, wenn der eigene Schalter der Verbindung es erlaubt (`ShareRule.limits`,
+  ohne Angabe: nur bei „alle Projekte“). Konten, die er selbst nur von einer dritten Gegenstelle kennt, gibt er nicht weiter.
 - **Offline:** Projekte bleiben blass in der Liste, Verbindungen kommen von selbst zurück.
 
 ## 5. Sprachen

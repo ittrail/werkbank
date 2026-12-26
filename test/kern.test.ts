@@ -270,6 +270,32 @@ process.stdin.setRawMode(true); process.stdin.on('data', (d) => log(String(d)));
   } finally { kern.call('saveSettings', [{ claudePath, claudeArgs }]); }
 });
 
+test('Zeitplan und Weitermachen nach dem Limit: Der Kern startet zur Zeit eine gewöhnliche Sitzung und weckt eine geparkte mit der Bitte weiterzumachen', async () => {
+  const dir = path.join(OUT, 'attrappe-plan'), log = path.join(dir, 'gelesen.txt'), js = path.join(dir, 'claude.mjs'), exe = path.join(dir, windows ? 'claude.cmd' : 'claude'), at = path.join(HOME, '.claude', 'sessions'); fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(js, `import fs from 'node:fs'; const a = process.argv.slice(2); fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify([a[0], a[1], a.at(-1)]) + '\\n'); process.stdin.resume();
+fs.writeFileSync(${JSON.stringify(at)} + '/' + process.pid + '.json', JSON.stringify({ pid: process.pid, sessionId: a[1], cwd: process.cwd(), status: 'busy', startedAt: Date.now() }));`);
+  fs.writeFileSync(exe, windows ? `@"${NODE}" "${js}" %*\r\n` : `#!/bin/sh\nexec "${NODE}" "${js}" "$@"\n`, { mode: 0o755 });
+  const { claudePath, claudeArgs } = kern.local().settings, started = (): string[][] => { try { return fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } }, plan = () => kern.mixed().plans[0], open: string[] = [];
+  const stopped = '77777777-2222-4333-8444-555555555555', of = () => kern.local().sessions.find((s) => s.id === stopped), long = Math.floor(Date.now() / 1000) * 1000 - 3 * 3_600_000, line = (type: string, text: string, o = {}): string => JSON.stringify({ parentUuid: null, cwd: PROJECT, sessionId: stopped, type, message: { role: type, content: [{ type: 'text', text }] }, ...o, timestamp: new Date(long).toISOString() }) + '\n';
+  kern.call('saveSettings', [{ claudePath: exe, claudeArgs: '' }]);
+  try {
+    const input = { projectId: project, title: 'Morgens', prompt: 'Lies die Zahlen und fass sie zusammen', time: '07:30', repeat: 'taeglich', on: true }, no = await kern.call('savePlan', [{ ...input, time: '' }]) as any; assert.deepEqual([no.ok, no.error.k], [false, 'plan.noTime']);
+    const { id } = await kern.call('savePlan', [input]) as any; await until('Plan im Stand', () => plan()); assert.ok(plan().next > Date.now()); assert.match(fs.readFileSync(path.join(kern.store.dir, 'werkbank.json'), 'utf8'), /fass sie zusammen/);
+    kern.store.db.plans[id].next = Date.now() - 1000; await until('gestartet', () => { void kern.planner.tick(); return plan().runs.length; }); const run = plan().runs[0]; open.push(run.sessionId!); assert.equal(run.result, 'gestartet');
+    await until('Claude läuft', () => started().length); assert.deepEqual(started(), [['--session-id', run.sessionId, input.prompt]]); await until('Sitzung im Projekt', () => kern.local().sessions.some((s) => s.id === run.sessionId && s.projectId === project && s.live?.status === 'busy'));
+    kern.call('removePlan', [id]); await until('Plan weg', () => !plan()); kern.call('undo', [id]); await until('Plan wieder da', () => plan()); await kern.call('setPlan', [id, false]);
+
+    fs.writeFileSync(path.join(HOME, '.claude', 'projects', 'irgendwie', `${stopped}.jsonl`), line('user', 'Rechne alles durch') + line('assistant', 'Limit erreicht', { isApiErrorMessage: true, error: 'rate_limit', quotaLimits: { status: 'rejected', resetsAt: long / 1000 + 3600, rateLimitType: 'five_hour' } }));
+    fs.appendFileSync(path.join(HOME, '.claude', 'history.jsonl'), JSON.stringify({ sessionId: stopped, display: 'Rechne alles durch', timestamp: long, project: PROJECT }) + '\n');
+    kern.model.refreshLive(); await until('steht am Limit', () => of()?.limit, 30_000); assert.deepEqual(JSON.parse(JSON.stringify(of()!.limit)), { at: long, resets: long + 3_600_000, kind: 'five_hour' });
+    assert.deepEqual(await kern.call('setGoOn', [stopped, true]), { ok: true }); await until('eingeschaltet', () => of()?.limit?.again); assert.equal(started().length, 1);
+    kern.store.db.goOn[stopped].due = 0; await until('geweckt', () => { void kern.planner.tick(); return started().length > 1; }); open.push(stopped); assert.deepEqual(started()[1], ['--resume', stopped, 'Please continue.']); await until('arbeitet wieder', () => of()?.live?.status === 'busy' && !of()?.limit); assert.equal(of()!.attention, undefined);
+  } finally {
+    for (const s of open) { const t = kern.ptys.bySession(s); if (t) { kern.call('closeTerm', [t.id]); await kern.ptys.settled(s); } }
+    for (const f of fs.readdirSync(at)) fs.rmSync(path.join(at, f), { force: true }); kern.call('saveSettings', [{ claudePath, claudeArgs }]);
+  }
+});
+
 test('Eine Sitzung aus einem fremden Terminal bleibt nach ihrem Ende da, auch wenn sie noch keinen Titel hat', async () => {
   const id = '66666666-7777-4888-8999-000000000000', claude = path.join(HOME, '.claude'), file = path.join(claude, 'sessions', `${process.pid}.json`), at = new Date().toISOString(), of = () => kern.local().sessions.find((s) => s.id === id);
   const line = (type: string, text: string) => JSON.stringify({ parentUuid: null, cwd: PROJECT, sessionId: id, type, message: { role: type, content: [{ type: 'text', text }] }, timestamp: at });

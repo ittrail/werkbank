@@ -1,17 +1,55 @@
 {
   "missing": "The recorder is missing. Reinstall Werkbank or, in development, run “npm run setup:recorder” once.",
   "crashed": "The recorder stopped unexpectedly. {why}",
-  "hotkey": "Ctrl+Alt+{key}",
+  "hotkey": {
+    "win32": "Ctrl+Alt+{key}",
+    "darwin": "⌃⌥{key}",
+    "linux": "Ctrl+Alt+{key}"
+  },
   "filterOff": "Echo and noise filter not available, recording without it: {why}",
   "audioFailed": "Could not open the audio device: {why}",
   "audioStopped": "Sound is no longer being saved: {why}",
+  "micBlocked": {
+    "win32": "Windows doesn’t allow Werkbank to use the microphone, so your voice is missing from the recording. You can allow it in Windows Settings under “Privacy & security”, “Microphone”, including for desktop apps.",
+    "darwin": "macOS doesn’t allow Werkbank to use the microphone, so your voice is missing from the recording. You can allow it in System Settings under “Privacy & Security”, “Microphone”.",
+    "linux": "Werkbank isn’t allowed to use the microphone, so your voice is missing from the recording."
+  },
+  "micFailed": "The microphone can’t be opened. Werkbank keeps trying, and your voice is missing until then. {why}",
+  "micLost": "“{name}” has stopped working. Your voice is missing from the recording until a microphone is available again.",
+  "micBack": "Your voice is now recorded with “{name}”.",
+  "systemLost": "The other side’s sound can’t be recorded right now. Werkbank keeps trying.",
+  "systemBack": "The other side’s sound is being recorded.",
+  "echoOff": "The other side’s echo can’t be removed with this microphone. The recording continues anyway.",
   "saveFailed": "The details of the recording cannot be saved: {why}",
   "videoDied": "The video recording of area {area} has failed. Remove the area and select it again.",
-  "videoMissing": "This Windows lacks the component that writes videos. Werkbank cannot record areas, but it still records sound and screenshots. On Windows N, add the “Media Feature Pack” in Settings under “Optional features”, on a server add the “Media Foundation” feature. Then restart the PC.",
+  "videoMissing": {
+    "win32": "This Windows lacks the component that writes videos. Werkbank cannot record areas, but it still records sound and screenshots. On Windows N, add the “Media Feature Pack” in Settings under “Optional features”, on a server add the “Media Foundation” feature. Then restart the PC.",
+    "darwin": "This PC lacks the component that writes videos. Werkbank cannot record areas, but it still records sound and screenshots.",
+    "linux": "This PC lacks the component that writes videos. Werkbank cannot record areas, but it still records sound and screenshots."
+  },
   "videoFailed": "Video {id} was cut short: {why}",
   "nameEmpty": "The name must not be empty.",
   "nameChars": "Not allowed: {chars}",
   "nameEnd": "The name must not end with a full stop or a space.",
   "renameTaken": "Could not rename it: “{name}” already exists.",
-  "renameFailed": "Could not rename it: {why}"
+  "renameFailed": "Could not rename it: {why}",
+  "area": "Area {n}",
+  "important": "⚑ Important  {time}",
+  "importantOver": "⚑ Important ended ({time})",
+  "importantNeedsRecording": "You can mark things as important while recording",
+  "shotNeedsRecording": "You can take screenshots while recording",
+  "selectVideo": "Drag to select the video area",
+  "selectShot": "Screenshot: drag to select an area",
+  "selectHelp": "Click without dragging = whole screen   ·   Esc or right-click = cancel",
+  "fileClock": "All times t / *_offset_s are seconds since t0 (start of the recording). Absolute time = t0_epoch + t.",
+  "fileCoords": "All coordinates are virtual screen coordinates in physical pixels (the same system for video areas and screenshots).",
+  "fileAttention": "Parts marked as important. start/end = seconds since t0, end = null while active.",
+  "fileShot": "t = moment of the key press (seconds since t0). Annotation coordinates are pixels in the image; screen position = region.x + x, region.y + y.",
+  "fileVideoCoords": "region = virtual screen coordinates in physical pixels. Video pixel (px, py) = screen (region.x + px, region.y + py); screen point (sx, sy) = video pixel (sx - region.x, sy - region.y).",
+  "fileVideoCoordsScaled": "region = virtual screen coordinates in physical pixels. The area is larger than H.264 allows, so the video is scaled down by scale = {scale}: Video pixel (px, py) = screen (region.x + px / scale, region.y + py / scale); screen point (sx, sy) = video pixel ((sx - region.x) * scale, (sy - region.y) * scale).",
+  "fileVideoSync": "Video time v (s) equals session time t = start_offset_s + v.",
+  "fileVideoCodec": "H.264 (WebCodecs), variable frame rate",
+  "fileAudioSync": "Sample i is at t = start_offset_s + i / sample_rate (seconds since t0).",
+  "selectWindow": "Werkbank area selection",
+  "badgeWindow": "Werkbank notice"
 }

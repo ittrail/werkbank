@@ -121,7 +121,7 @@ test('Abschicken: Der PC sagt, dass er es kann, und nennt jeden Ausgang beim Nam
   const pc = new Pc(), rule: ShareRule = { ...ALL, level: 'arbeiten' }, get = await attacker(pc, rule), calls: unknown[] = []; let next: () => unknown = () => 'sent';
   pc.call = async (_v, method, args) => { if (method === 'terms') return pc.terms; calls.push([method, ...args as unknown[]]); return next(); };
   const submit = (...a: unknown[]) => reply(get('/ruf/submit', { ':method': 'POST' }, JSON.stringify(a)));
-  const hello = await reply(get('/hallo', { 'x-protokoll': '1' })); assert.deepEqual([hello[0], hello[1].protocol, hello[1].can], [200, 1, ['submit']]);
+  const hello = await reply(get('/hallo', { 'x-protokoll': '1' })); assert.deepEqual([hello[0], hello[1].protocol, hello[1].can], [200, 1, ['submit', 'verbrauch', 'antworten', 'plan']]);
   assert.deepEqual(await submit('t1', 'Bitte weiter'), [200, { v: 'sent' }]); assert.deepEqual(calls, [['submit', 't1', 'Bitte weiter']]);
   next = () => 'pasted'; assert.deepEqual(await submit('t1', ''), [200, { v: 'pasted' }]);
   next = () => { throw new PeerError({ k: 'remote.errAsks' }); }; const asks = await submit('t1', 'x'); assert.deepEqual([asks[0], asks[1].e.k], [503, 'remote.errAsks']);

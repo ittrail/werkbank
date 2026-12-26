@@ -1,6 +1,6 @@
 {
   "jumpTo": "Jump to…",
-  "boardTip": "Board with all sessions (Ctrl+Shift+H)",
+  "boardTip": "Board with all sessions ({keys})",
   "nextTip": "Jumps to the next session that needs you",
   "done": "finished",
   "moreOnBoard": "{n} more on the board",
@@ -34,6 +34,7 @@
   "addLink": "Add link ({project})",
   "addContact": "Add contact ({project})",
   "addMeeting": "Start recording ({project})",
+  "addMeetingLink": "Link an existing recording ({project})",
   "startRecording": "Start recording…",
   "linkRecording": "Link an existing recording…",
 

@@ -2,9 +2,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { createHash } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 import type { Asset, Link, Live, LiveStatus, Project, Session, SitebinSite } from '../shared/types';
 import type { Finds, FromIndexer, Meta } from './indexer';
+import { STARTING, type Asking } from './fragen';
 import type { PtyManager, Term } from './pty';
 import type { Store } from './store';
 import { assignHues, basename, findProject, hash, HUES, inside, isTempDir, markFor, norm, prettyName, projectRootFor } from '../shared/projects';
@@ -40,6 +42,13 @@ export class Model {
   private ended = new Map<string, LiveFile>();
   private projectsCache: Project[] = [];
 
+  /** Alle Sitzungen sind einmal gelesen. Vorher weiß niemand, ob es eine gibt */
+  known = false;
+  /** Wann eine Sitzung nach dem Limit weitermacht, siehe planer.ts */
+  again?: (sessionId: string) => number | undefined;
+  /** Verläufe, neu oder gewachsen: für die Suche in Antworten */
+  onMetas?: (metas: Meta[]) => void;
+
   constructor(private store: Store, private ptys: PtyManager, private changed: (what: 'sessions' | 'finds' | 'progress') => void, private seenNow: (sessionId: string) => boolean) {}
 
   start(indexerFile: string): void {
@@ -64,7 +73,7 @@ export class Model {
   }
   private index(file: string): boolean {
     const root = path.join(CLAUDE_DIR, 'projects');
-    if (!fs.existsSync(root)) { this.indexing = 1; return false; }
+    if (!fs.existsSync(root)) { this.indexing = 1; this.known = true; return false; }
     this.worker = new Worker(file, { workerData: { root, cacheFile: this.store.cacheFile } });
     this.worker.on('message', (m: FromIndexer) => this.onIndexer(m));
     this.worker.on('error', (e) => console.error('Index-Thread:', e));
@@ -113,9 +122,9 @@ export class Model {
   }
 
   private onIndexer(m: FromIndexer): void {
-    if (m.type === 'metas') { for (const x of m.metas) this.metas.set(x.id, x); this.changed('sessions'); }
+    if (m.type === 'metas') { for (const x of m.metas) this.metas.set(x.id, x); this.changed('sessions'); this.onMetas?.(m.metas); }
     else if (m.type === 'finds') { this.finds.set(m.id, m.finds); this.changed('finds'); }
-    else if (m.type === 'progress') { this.indexing = m.done; this.changed('progress'); }
+    else if (m.type === 'progress') { this.known = true; this.indexing = m.done; this.changed('progress'); }
     else if (m.type === 'secret') {
       const s = (this.store.db.sites['edit:' + m.editId] ??= {});
       if ((s.passwordAt ?? 0) <= m.at) { s.password = m.password ? this.store.encrypt(m.password) : undefined; s.passwordAt = m.at; this.store.save(); }
@@ -213,6 +222,9 @@ export class Model {
     if (dirty) this.store.save();
   }
 
+  /** Werkbank kommt hier nicht weiter, etwa weil Claude etwas fragt. Der Hinweis bleibt, bis du nachgesehen hast; wer die Sitzung gerade vor sich hat, braucht keinen */
+  needsYou(sessionId: string): void { if (this.seenNow(sessionId)) return; this.store.db.attention[sessionId] = { reason: 'waiting', at: Date.now(), sticky: true }; this.store.save(); this.changed('sessions'); }
+
   /** Geparkt, ohne dass du das Ergebnis gesehen hast: Der Hinweis bleibt. */
   keepAttention(sessionId: string): void { const a = this.store.db.attention[sessionId]; if (a?.reason === 'done') { a.sticky = true; this.store.save(); } }
 
@@ -222,11 +234,20 @@ export class Model {
 
   liveInfo(id: string): LiveFile | undefined { return this.live.get(id); }
   /** Was Claude in diesem Augenblick selbst über seinen Zustand sagt. liveInfo sammelt Änderungen und hinkt bis zu 0,2 s nach. undefined = noch keine Angabe, oder sie wird gerade geschrieben */
-  statusNow(t: Term): string | undefined {
+  statusNow(t: Term): string | undefined { return this.fileNow(t)?.status; }
+  private fileNow(t: Term): LiveFile | undefined {
     // Startet ein Hilfsprogramm Claude, hat Claude eine andere Nummer als das Terminal. Dieselbe Sitzung in einem älteren Prozess ist es nicht: Hier fragt Claude dann vielleicht noch, ob es dem Ordner trauen darf
     const l = this.live.get(t.sessionId), pids = l && l.pid !== t.pid && (l.startedAt ?? 0) >= t.startedAt ? [t.pid, l.pid] : [t.pid];
-    for (const pid of pids) try { const j: LiveFile = JSON.parse(fs.readFileSync(path.join(CLAUDE_DIR, 'sessions', `${pid}.json`), 'utf8')); if (system().running(j)) return j.status; } catch { /* gibt es nicht, oder sie wird gerade geschrieben */ }
+    for (const pid of pids) try { const j: LiveFile = JSON.parse(fs.readFileSync(path.join(CLAUDE_DIR, 'sessions', `${pid}.json`), 'utf8')); if (system().running(j)) return j; } catch { /* gibt es nicht, oder sie wird gerade geschrieben */ }
     return undefined;
+  }
+
+  /** Welche Frage Claude in diesem Augenblick stellt, siehe fragen.ts. Wird die Angabe gerade geschrieben, gilt die letzte */
+  asking(t: Term): Asking | undefined {
+    const l = this.live.get(t.sessionId), j = this.fileNow(t) ?? (l && (l.pid === t.pid || (l.startedAt ?? 0) >= t.startedAt) ? l : undefined);
+    if (!j) return { stamp: STARTING, at: t.startedAt };
+    if (['idle', 'busy', 'shell'].includes(j.status ?? '')) return undefined;
+    return { stamp: createHash('sha256').update(`${j.statusUpdatedAt} ${j.status} ${j.waitingFor}`).digest('base64url').slice(0, 12), at: j.statusUpdatedAt ?? 0 };
   }
 
   /* ------------------------------------------------------------ Projekte */
@@ -291,6 +312,8 @@ export class Model {
         id, cwd, title: this.titleOf(id, m, l, t ?? was, p), icon: t?.icon || iconFor(status), lastPrompt: last?.text.replace(/\s+/g, ' ').slice(0, 300) ?? '',
         lastActivity: Math.max(last?.at ?? 0, m?.lastTs ?? 0, (t ?? was)?.startedAt ?? 0, l?.status === 'busy' ? l.statusUpdatedAt ?? 0 : 0) || l?.startedAt || 0,
         createdAt: m?.firstTs || p[0]?.at || l?.startedAt || (t ?? was)?.startedAt || 0, live, ptyId: t?.id, attention: l || t || db.attention[id]?.sticky ? pick(db.attention[id]) : undefined, lost: l || t ? undefined : db.lost?.ids[id], keep: !!db.keep[id],
+        // Arbeitet sie wieder, weiß es der Verlauf erst ein paar Sekunden später. Was seit Wochen steht, hat jemand aufgegeben
+        limit: m?.stop && status !== 'busy' && m.stop.resets > Date.now() - 14 * 864e5 ? { ...m.stop, again: this.again?.(id) } : undefined,
       });
     }
     this.projectsCache = this.buildProjects(raw.map((s) => ({ cwd: s.cwd, at: s.lastActivity })));

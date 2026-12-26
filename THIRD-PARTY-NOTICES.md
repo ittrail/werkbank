@@ -1,12 +1,12 @@
 # Third-party notices
 
-Werkbank itself is under the [MIT licence](LICENSE). The installer also brings the software
-listed here. `npm run paket` collects the full licence texts into `LIZENZEN.txt`, which lands
-next to `Werkbank.exe`, and stops if a text is missing. The texts that no package brings along
+Werkbank itself is under the [MIT licence](LICENSE). The packages for Windows, macOS and Linux also
+bring the software listed here. The build collects the full licence texts into `LIZENZEN.txt`, which
+comes with every package, and stops if a text is missing. The texts that no package brings along
 are in [`lizenzen/`](lizenzen).
 
-The source code in this repository contains none of these parts. npm and pip fetch them, in the
-versions from `package-lock.json` and `recorder/requirements.txt`.
+Apart from the two typefaces, the source code in this repository contains none of these parts. npm and
+pip fetch them, in the versions from `package-lock.json` and `recorder/requirements.txt`.
 
 ## The program
 
@@ -14,9 +14,9 @@ versions from `package-lock.json` and `recorder/requirements.txt`.
 |---|---|---|---|
 | Electron with Chromium and Node.js | 45.8.2 | MIT; Chromium's parts in `LICENSES.chromium.html` | <https://github.com/electron/electron> |
 | node-pty | 1.1.0 | MIT | <https://github.com/microsoft/node-pty> |
-| winpty (in node-pty) | | MIT | <https://github.com/rprichard/winpty> |
-| `conpty.dll`, `OpenConsole.exe` (in node-pty) | 1.23.251008001 | MIT | <https://github.com/microsoft/terminal> |
-| koffi | 3.5.1 | MIT | <https://github.com/Koromix/koffi> |
+| winpty (in node-pty, Windows) | | MIT | <https://github.com/rprichard/winpty> |
+| `conpty.dll`, `OpenConsole.exe` (in node-pty, Windows) | 1.23.251008001 | MIT | <https://github.com/microsoft/terminal> |
+| koffi (Windows) | 3.5.1 | MIT | <https://github.com/Koromix/koffi> |
 | xterm.js and its addons fit, search, unicode11, web-links, webgl | 6.0.0 | MIT | <https://github.com/xtermjs/xterm.js> |
 | React, React DOM, Scheduler | 19.3.1 | MIT | <https://github.com/facebook/react> |
 | dockview | 8.11.1 | MIT | <https://github.com/dockview/dockview> |
@@ -24,12 +24,18 @@ versions from `package-lock.json` and `recorder/requirements.txt`.
 | DOMPurify | 3.5.2 | Apache-2.0 or MPL-2.0, used under Apache-2.0 | <https://github.com/cure53/DOMPurify> |
 | ws | 8.23.4 | MIT | <https://github.com/websockets/ws> |
 | uqr | 0.1.3 | MIT | <https://github.com/unjs/uqr> |
+| D-DIN (Datto Inc.) | | SIL Open Font License 1.1, [text](src/renderer/schriften/D-DIN-OFL.txt) | <https://github.com/amcchord/datto-d-din> |
+| Cascadia Mono (Microsoft) | | SIL Open Font License 1.1, [text](src/renderer/schriften/CascadiaMono-OFL.txt) | <https://github.com/microsoft/cascadia-code> |
 
-Werkbank uses the fonts Bahnschrift and Segoe UI that Windows brings, and ships none itself.
+Both typefaces are included unchanged and used on macOS and Linux. On Windows, Werkbank takes Bahnschrift, Segoe UI and
+Cascadia Mono from the system.
 
-## The recorder
+The new recorder, which can be chosen in the settings, consists of Werkbank's own code and what Electron brings. It adds
+no further parts.
 
-Meetings are recorded by a separate program, `resources/recorder/aufnahme.exe`. Werkbank starts
+## The previous recorder (Windows only)
+
+Until you choose the new one, meetings are recorded by a separate program, `resources/recorder/aufnahme.exe`. Werkbank starts
 it and talks to it over its standard input and output. It is written in Python and packed with
 PyInstaller.
 
@@ -75,7 +81,8 @@ NumPy's OpenBLAS contains parts of the GCC runtime under the GPL, version 3 or l
 [GCC runtime library exception](lizenzen/recorder/GCC-exception-3.1.txt). The exception allows passing them on as part of
 programs under other licences. Both texts are in `LIZENZEN.txt`.
 
-Screen videos are written by the H.264 encoder that is part of Windows. Werkbank ships no video encoder for that.
+Screen videos are written by the H.264 encoder that is part of Windows. Werkbank ships no video encoder of its own for that. The
+new recorder takes the encoder of the graphics card or, without one, the one that Chromium brings (OpenH264, BSD-2-Clause).
 `npm run recorder` stops if x264, x265 or the FFmpeg of PyAV gets into the packed recorder.
 
 ## Only used for building and testing

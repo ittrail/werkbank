@@ -1,5 +1,5 @@
 import type { Msg } from './i18n';
-import type { Contact, History, Link, Project, SearchHit, Settings, ShareRule, State, Trouble } from './types';
+import type { AnswerHit, Contact, History, Link, PeerSystem, PlanInput, Project, SearchHit, Settings, ShareRule, State, Trouble, Usage } from './types';
 
 export interface Size { cols: number; rows: number }
 export type Result<T = object> = ({ ok: true } & T) | { ok: false; error: Msg };
@@ -44,14 +44,22 @@ export interface Api {
   firstLook(ptyId: string): Promise<boolean>;
   /** Build des Windows auf diesem PC, 0 = ein anderes System */
   windowsBuild(): number;
+  /** Betriebssystem dieses Fensters */
+  system(): PeerSystem;
   closeTerm(ptyId: string): void;
   /** Welche Terminals gerade zu sehen sind und welche Sitzung den Blick hat. */
   viewing(ptyIds: string[], sessionId: string): void;
 
   history(sessionId: string, before?: number): Promise<History>;
   search(q: string): Promise<SearchHit[]>;
+  /** Sucht in Claudes Antworten, höchstens drei Treffer je Sitzung, neueste zuerst. Eine neue Frage bricht die laufende ab, und die liefert dann [] */
+  searchAnswers(q: string): Promise<AnswerHit[]>;
+  /** Tokens eines Rechners, '' = dieser. edges = Grenzen der Abschnitte, aufsteigend, 2 bis 400. Von anderen nur, was sie freigeben */
+  usage(peerId: string, edges: number[]): Promise<Usage>;
   seen(sessionId: string): void;
   setKeep(sessionId: string, keep: boolean): void;
+  /** „Weitermachen, sobald das Limit neu beginnt“, nur für eine Sitzung mit limit und nur für diesen einen Halt */
+  setGoOn(sessionId: string, on: boolean): Promise<Result>;
   moveSession(sessionId: string, projectId: string): void;
   hideSession(sessionId: string): void;
   /** Holt das zuletzt Entfernte mit dieser Kennung zurück. */
@@ -61,6 +69,13 @@ export interface Api {
   dismissTrouble(file: Trouble['file']): void;
   /** Zahl am Taskleistensymbol, fertig gezeichnet */
   badge(n: number, png: string): void;
+
+  /** Legt einen Zeitplan an oder ändert ihn. ok: false nennt, was daran nicht stimmt */
+  savePlan(p: PlanInput): Promise<Result<{ id: string }>>;
+  /** Schaltet ihn ein oder aus */
+  setPlan(id: string, on: boolean): Promise<Result>;
+  /** Mit undo(id) kommt er zurück */
+  removePlan(id: string): void;
 
   createProject(o: { name: string; root: string }): Promise<string>;
   updateProject(id: string, p: Partial<Pick<Project, 'name' | 'dirs' | 'hue' | 'pinned' | 'hidden'>>): void;

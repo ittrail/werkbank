@@ -1,0 +1,8 @@
+/* Zugriffstexte von macOS auf Deutsch. Sie gelten auch für Programme, die in einem Terminal der Werkbank laufen. */
+"NSMicrophoneUsageDescription" = "Ein Programm in einem Terminal der Werkbank will das Mikrofon verwenden, etwa für die Spracheingabe.";
+"NSAppleEventsUsageDescription" = "Ein Programm in einem Terminal der Werkbank will eine andere App steuern.";
+"NSDocumentsFolderUsageDescription" = "Werkbank und die Programme in ihren Terminals arbeiten mit Projekten im Ordner „Dokumente“.";
+"NSDesktopFolderUsageDescription" = "Werkbank und die Programme in ihren Terminals arbeiten mit Dateien auf dem Schreibtisch.";
+"NSDownloadsFolderUsageDescription" = "Werkbank und die Programme in ihren Terminals arbeiten mit Dateien im Ordner „Downloads“.";
+"NSRemovableVolumesUsageDescription" = "Werkbank und die Programme in ihren Terminals arbeiten mit Dateien auf Wechselmedien.";
+"NSNetworkVolumesUsageDescription" = "Werkbank und die Programme in ihren Terminals arbeiten mit Dateien auf Netzwerkvolumes.";

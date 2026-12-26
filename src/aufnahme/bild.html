@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Werkbank</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="bild.css">
+</head>
+<body class="bild">
+<a class="skip" href="#bild" data-t="toPicture"></a>
+<header>
+  <h1 class="sr" id="titel"></h1>
+  <fieldset class="wahl werkzeug"><legend class="sr" data-t="tools"></legend>
+    <label><input type="radio" name="tool" value="rect" checked><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12v9H2z"/></svg><span data-t="rect"></span></label>
+    <label><input type="radio" name="tool" value="arrow"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M6.5 3H13v6.5"/></svg><span data-t="arrow"></span></label>
+    <label><input type="radio" name="tool" value="pen"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13l.7-3L11 2.8l2.2 2.2L6 12.3z"/></svg><span data-t="pen"></span></label>
+    <label><input type="radio" name="tool" value="text"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5V3h10v2M8 3v10M6 13h4"/></svg><span data-t="text"></span></label>
+    <label><input type="radio" name="tool" value="number"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2ZM6.8 6.2 8.4 5v6"/></svg><span data-t="number"></span></label>
+  </fieldset>
+  <fieldset class="wahl farben"><legend class="sr" data-t="colors"></legend></fieldset>
+  <button class="btn" id="zurueck" type="button"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3 2.5 6l3 3M3 6h6.5a3.5 3.5 0 0 1 0 7H6"/></svg><span data-t="undo"></span></button>
+</header>
+<main>
+  <div class="stage"><div class="blatt"><canvas id="bild" role="application" tabindex="0" aria-describedby="hilfe" width="1" height="1"></canvas><i id="kreuz" hidden></i><input id="text" type="text" maxlength="200" autocomplete="off" hidden></div></div>
+  <p class="soft" id="hilfe"></p>
+  <p class="sr" id="ort" aria-live="polite"></p>
+</main>
+<footer>
+  <label class="field"><span data-t="description"></span><textarea id="beschreibung" rows="3" maxlength="10000"></textarea></label>
+  <p class="error" id="fehler" role="alert" hidden></p>
+  <div class="actions"><button class="btn quiet" id="weg" type="button" data-t="remove"></button><span class="grow"></span><button class="btn main" id="fertig" type="button" data-t="save"></button></div>
+</footer>
+<dialog class="dialog" aria-labelledby="frage"><form method="dialog">
+  <header><h2 id="frage" data-t="removeQuestion"></h2></header>
+  <div class="dialog-body"><p data-t="removeText"></p></div>
+  <footer><span class="grow"></span><button class="btn" data-t="keep"></button><button class="btn danger" value="ja" data-t="removeYes"></button></footer>
+</form></dialog>
+<script src="bild.js"></script>
+</body>
+</html>

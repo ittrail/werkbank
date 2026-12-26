@@ -11,10 +11,13 @@ import path from 'node:path';
 import { filePath, findPaths, findUrls, isAssetFile, isInternalFile, isLocalUrl, isNoiseUrl, isSitebinUrl } from '../shared/mining';
 import { isTempDir } from '../shared/projects';
 import { entryOf, type Entry } from './entry';
+import { stopOf, type Stop } from './limitstopp';
 
 export interface Meta {
   id: string; file: string; size: number; mtime: number; cwd: string; entry: string;
   aiTitle: string; customTitle: string; lastTs: number; firstTs: number;
+  /** Am Limit stehen geblieben; null = nicht. Fehlt bei Einträgen von früher */
+  stop?: Stop | null;
 }
 export interface Finds {
   offset: number;
@@ -77,17 +80,18 @@ function readMeta(id: string, file: string, st: fs.Stats): Meta | null {
       firstTs = Date.parse(/"timestamp":"([^"]+)"/.exec(head)?.[1] ?? '') || st.birthtimeMs;
     }
     if (!cwd || /^sdk/.test(entry) || isTempDir(cwd)) return null;
-    let aiTitle = '', customTitle = '', lastTs = 0;
+    let aiTitle = '', customTitle = '', lastTs = 0, stop: Meta['stop'];
     for (const len of [524288, 8388608]) {
       const tail = read(fd, Math.max(0, st.size - len), Math.min(st.size, len)).toString('utf8');
       aiTitle = lastMatch(tail, /"type":"ai-title","aiTitle":"((?:[^"\\]|\\.)*)"/g);
       customTitle = lastMatch(tail, /"type":"custom-title","customTitle":"((?:[^"\\]|\\.)*)"/g);
       for (const m of tail.matchAll(/\n\{"parentUuid"[^\n]*?"timestamp":"(\d{4}-[^"]+Z)"/g)) lastTs = Math.max(lastTs, Date.parse(m[1]) || 0);
+      stop ??= stopOf(tail, len >= st.size);
       if ((aiTitle || customTitle) && lastTs || len >= st.size) break;
     }
     return {
       id, file, size: st.size, mtime: st.mtimeMs, cwd, entry, firstTs,
-      aiTitle: aiTitle || old?.aiTitle || '', customTitle: customTitle || old?.customTitle || '', lastTs: lastTs || old?.lastTs || st.mtimeMs,
+      aiTitle: aiTitle || old?.aiTitle || '', customTitle: customTitle || old?.customTitle || '', lastTs: lastTs || old?.lastTs || st.mtimeMs, stop: stop ?? null,
     };
   } finally { fs.closeSync(fd); }
 }
@@ -112,7 +116,7 @@ async function scanMetas(): Promise<void> {
   files.sort((a, b) => b.st.mtimeMs - a.st.mtimeMs);
   for (const { id, file, st } of files) {
     const old = cache.metas[id];
-    if (old && old.size === st.size && old.mtime === st.mtimeMs) { batch.push(old); continue; }
+    if (old && old.size === st.size && old.mtime === st.mtimeMs && (old.stop !== undefined || st.mtimeMs < Date.now() - 14 * 864e5)) { batch.push(old); continue; }
     try {
       const m = readMeta(id, file, st);
       if (m) { cache.metas[id] = m; batch.push(m); }

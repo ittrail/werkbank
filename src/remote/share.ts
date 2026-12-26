@@ -5,11 +5,12 @@
 import { win32 } from 'node:path';
 import type { TermInfo } from '../shared/api';
 import type { Msg } from '../shared/i18n';
-import type { Asset, Meeting, Project, Session, ShareLevel, ShareRule, State } from '../shared/types';
+import type { Asset, Meeting, Project, Session, ShareLevel, ShareRule, State, Usage } from '../shared/types';
 import { beyond, inside, norm, place, resolved, styleOf, under, type Style } from '../shared/projects';
 import { peerOf } from '../shared/peer';
 import { fit, isRel, Refused, route, safeName, TERM, type Kind } from './routes';
-import { blank, ENTRY, LIMIT, type Coll } from './sync';
+import { showsLimits } from '../shared/verbrauch';
+import { ACCOUNT, blank, ENTRY, LIMIT, type Coll } from './sync';
 
 /** Was der Stand nicht enthält */
 export interface Extra {
@@ -57,7 +58,7 @@ const index = <T extends { id: string }>(l: readonly T[]): Map<string, T> => mem
 export const scope = (state: State, rule: ShareRule): State => view(state, rule).state;
 
 function view(state: State, rule: ShareRule): View {
-  return memo(views, state, JSON.stringify([rule.projects, rule.level, rule.ids]), () => {
+  return memo(views, state, JSON.stringify([rule.projects, rule.level, rule.ids, showsLimits(rule)]), () => {
     const works = rule.level === 'arbeiten', level: ShareLevel = works ? 'arbeiten' : 'lesen', ids = new Set(rule.ids);
     const open = (p: Project): boolean => !p.hidden && !p.peer && !peerOf(p.id) && (rule.projects === 'alle' || (rule.projects === 'auswahl' && ids.has(p.id)));
     const here = styleOf(state.settings.dataDir) || styleOf(state.projects.find((p) => p.root && !p.peer)?.root ?? ''), posix = here === 'posix';
@@ -117,9 +118,13 @@ function view(state: State, rule: ShareRule): View {
       apps: pick('apps', listed, refs, (a) => ({ ...a, pid: 0 })),
       scripts: pick('scripts', '', any, (x) => (foreign(x.dir) ? undefined : x)),
       meetings: pick('meetings', '', any, (m) => (double(m) ? undefined : m)),
+      // Ein Grund kann einen Ordner nennen
+      plans: pick('plans', listed, refs, (p) => ({ ...p, runs: p.runs.map((r) => (r.why ? { ...r, why: veil(r.why, rule.projects, closed, owned, foreign) } : r)) })),
       indexing: Math.floor(state.indexing * 100) / 100,
+      // Nur die Konten dieses PCs: Was eine andere Gegenstelle mir zeigt, ist nicht meines
+      accounts: showsLimits(rule) ? state.accounts.filter((a) => a.on.includes('')).map((a) => fit(ACCOUNT, a, { strict: false, id: (_of, id) => id }) as State['accounts'][number]) : [],
     };
-    return { state: scoped, here, rule: { projects: rule.projects, level, ids: [...ids] }, projects, sessions, owned, foreign, closed, shut };
+    return { state: scoped, here, rule: { projects: rule.projects, level, ids: [...ids], limits: showsLimits(rule) }, projects, sessions, owned, foreign, closed, shut };
   });
 }
 
@@ -139,7 +144,7 @@ const above = (p: string): string => { const d = p.slice(0, Math.max(0, p.lastIn
 const nameOf = (p: string): string => p.slice(p.lastIndexOf(slash(p)) + 1);
 const dirsOf = (p: Project): string[] => [p.root, ...p.dirs].filter(Boolean);
 
-const IN: { [K in Kind]?: 'sessions' | 'assets' | 'links' | 'sitebin' | 'contacts' | 'meetings' } = { session: 'sessions', asset: 'assets', link: 'links', site: 'sitebin', contact: 'contacts', meeting: 'meetings' };
+const IN: { [K in Kind]?: 'sessions' | 'assets' | 'links' | 'sitebin' | 'contacts' | 'meetings' | 'plans' } = { session: 'sessions', asset: 'assets', link: 'links', site: 'sitebin', contact: 'contacts', meeting: 'meetings', plan: 'plans' };
 
 function known(v: View, extra: Extra, of: Kind, id: string): boolean {
   if (of === 'project') return v.projects.has(id);
@@ -321,10 +326,11 @@ const WHOLE = new Set(['dir', 'file']);
  * Nimmt aus einer Meldung jeden Pfad, den die Gegenstelle nicht auch im Stand sähe: Ein fehlender Ordner kann der eines ausgeblendeten Projekts sein, ein Fehlertext nennt oft gleich zwei.
  * In fertigen Sätzen steht darum nie einer, es sei denn, hier ist gar nichts zu verbergen.
  */
-export function discreet(m: Msg, rule: ShareRule, state: State): Msg {
-  const v = view(state, rule), cut = (s: string): string => s.replace(NAMED, (_all, before: string) => `${before}…`);
-  if (v.rule.projects === 'alle' && !v.closed.length) return m;
-  const known = (p: string): boolean => !!styleOf(p) && !/[\\/]\.\.([\\/]|$)/.test(p) && (v.rule.projects === 'auswahl' ? v.owned(p) : v.rule.projects === 'alle' && !v.foreign(p));
+export function discreet(m: Msg, rule: ShareRule, state: State): Msg { const v = view(state, rule); return veil(m, v.rule.projects, v.closed, v.owned, v.foreign); }
+function veil(m: Msg, shared: ShareRule['projects'], closed: readonly string[], owned: View['owned'], foreign: View['foreign']): Msg {
+  const cut = (s: string): string => s.replace(NAMED, (_all, before: string) => `${before}…`);
+  if (shared === 'alle' && !closed.length) return m;
+  const known = (p: string): boolean => !!styleOf(p) && !/[\\/]\.\.([\\/]|$)/.test(p) && (shared === 'auswahl' ? owned(p) : shared === 'alle' && !foreign(p));
   return typeof m === 'string' ? cut(m) : { ...m, ...(m.p ? { p: Object.fromEntries(Object.entries(m.p).map(([k, x]) => [k, typeof x !== 'string' || (WHOLE.has(k) && known(x)) ? x : cut(x)])) } : {}) };
 }
 
@@ -338,8 +344,10 @@ export function release(method: string, args: readonly unknown[], result: unknow
   if (!r.result) return undefined;
   if (method === 'terms') return (result as TermInfo[]).map((t) => shareTerm(t, rule, state)).filter(Boolean);
   // Erst filtern, dann kürzen: Sonst verriete eine Lücke, wie viele andere Projekte das Wort enthalten
-  const found = method === 'search' ? (result as { sessionId: string }[]).filter((h) => known(v, extra, 'session', h.sessionId)).slice(0, 80) : result;
+  const found = method === 'search' || method === 'searchAnswers' ? (result as { sessionId: string }[]).filter((h) => known(v, extra, 'session', h.sessionId)).slice(0, 80) : result;
   const out = fit(r.result, found, { strict: false, id: (_of, id) => id });
+  // Gerechnet hat der Kern schon mit dieser Regel; hier fällt nur weg, was trotzdem einen Namen verriete
+  if (method === 'usage') { const u = out as Usage; return { ...u, projects: u.projects.filter((p) => (p.id ? v.projects.has(p.id) : v.rule.projects === 'alle')), sessions: u.sessions.filter((x) => known(v, extra, 'session', x.id)) }; }
   if (r.result.t === 'result' && (out as { ok?: boolean }).ok === false) return { ok: false, error: discreet((out as { error: Msg }).error, rule, state) };
   const some = v.rule.projects === 'auswahl', once = { ...extra, real: extra.real && settle(extra.real) }, free = (d: string): boolean => { try { return !!within(v, projectOf(args), d, once); } catch { return false; } };
   // Eine hierher verschobene Sitzung nennt hier noch den Ordner ihres früheren Projekts, vielleicht eines ausgeblendeten

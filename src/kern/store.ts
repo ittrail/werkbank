@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Contact, Link, RecorderOptions, Settings, Trouble } from '../shared/types';
+import type { PlanDb } from './planer';
 import { JsonFile } from './speicher';
 import { system } from './system';
 import type { Umgebung } from './umgebung';
@@ -9,7 +10,7 @@ import type { Umgebung } from './umgebung';
 export const ownerOf = (dir: string): string => fs.readFileSync(path.join(dir, '.projekt'), 'utf8').replace(/\r?\n$/, '');
 
 /** Alles, was der Mensch selbst angelegt oder entschieden hat. Gefundenes steht im Index-Cache und ist jederzeit neu aufbaubar. */
-export interface Db {
+export interface Db extends PlanDb {
   projects: Record<string, { name?: string; root?: string; dirs?: string[]; hue?: number; pinned?: boolean; hidden?: boolean; manual?: boolean }>;
   sessionProject: Record<string, string>;
   keep: Record<string, boolean>;
@@ -34,7 +35,7 @@ export interface Db {
 
 const EMPTY: Db = {
   projects: {}, sessionProject: {}, keep: {}, hiddenSessions: {}, hues: {}, attention: {}, lost: null, contacts: [], links: [], linkPins: {}, linkHidden: {},
-  assetHidden: {}, sites: {}, meetingLinks: [], settings: {}, layout: null, damaged: [],
+  assetHidden: {}, sites: {}, meetingLinks: [], plans: {}, goOn: {}, settings: {}, layout: null, damaged: [],
 };
 
 export const DEFAULT_RECORDER: RecorderOptions = { loopback: '', mic: '', format: 'mp3', aec: true, noise: true, inputLog: false, cursor: true, fps: 10 };
@@ -47,6 +48,8 @@ export class Store {
     this.dir = u.dir;
     fs.mkdirSync(this.dir, { recursive: true });
     this.disk = new JsonFile(path.join(this.dir, 'werkbank.json'), EMPTY);
+    // Neu fragt Claude nach, bevor es etwas tut. Nach einem Schaden auch: Was vorher galt, weiß dann niemand mehr
+    if (this.isNew || this.disk.lost.has('settings')) this.db.settings.claudeArgs ??= '';
   }
 
   get db(): Db { return this.disk.data; }
@@ -65,7 +68,7 @@ export class Store {
     const s = this.db.settings;
     return {
       claudePath: s.claudePath || this.defaults.claudePath,
-      claudeArgs: s.claudeArgs ?? '--dangerously-skip-permissions',
+      claudeArgs: s.claudeArgs ?? '--dangerously-skip-permissions', // Fehlt der Eintrag, ist die Datei von 1.2.1 oder früher. Dort war das die Vorgabe, und dabei bleibt es
       parkAfterMinutes: s.parkAfterMinutes ?? 30,
       roots: s.roots ?? this.defaults.roots,
       theme: s.theme ?? 'auto',

@@ -640,7 +640,7 @@ export class Hub {
     const f = this.fars.get(peerKey(r.id)), c = f?.client, status = r.removedByThem ? 'getrennt' : c?.status ?? f?.was ?? 'offline', trouble = r.proxy === this.file.proxy ? undefined : this.relays.get(r.proxy)?.relay.error;
     return {
       id: r.id, name: r.name || r.theirName || peerKey(r.id), color: r.color, ...(r.role ? { role: r.role } : {}), ...(r.system ? { system: r.system } : {}), status, ...(f?.said && status !== 'verbunden' ? { saidRemoved: true as const } : {}), since: r.since, lastSeen: Math.max(r.lastSeen, c?.lastSeen ?? 0),
-      proxy: r.proxy, ...(trouble ? { proxyError: trouble } : {}), share: r.share, granted: c?.granted ?? null, watching: this.host?.watching(r.id) ?? 0,
+      proxy: r.proxy, ...(trouble ? { proxyError: trouble } : {}), share: r.share, granted: c?.granted ?? null, watching: this.host?.watching(r.id) ?? 0, ...(c?.can.length ? { can: c.can } : {}),
     };
   }
   /** Der gemeinsame Stand für die Oberfläche */
@@ -689,7 +689,8 @@ export class Hub {
       if (method === 'submit') throw e; // der leere Wert hieße 'pasted', und geschrieben ist nichts
       if (r.result?.t === 'result') return { ok: false, error: this.text(e) };
       // Von selbst fragt die Oberfläche auch: „gesehen“, wo man nur ansehen darf, und den Verlauf, wo der andere PC nach einem Neustart seine Sitzungen noch nicht wieder kennt
-      if (method !== 'seen' && !(method === 'history' && (e as { status?: number }).status === 404)) this.toast(e);
+      // Beim Verbrauch steht auf der Seite, wer fehlt
+      if (method !== 'seen' && method !== 'usage' && !(method === 'history' && (e as { status?: number }).status === 404)) this.toast(e);
       return r.result ? empty(r.result) : undefined;
     }
   }
@@ -784,12 +785,12 @@ export class Hub {
     if (!f?.client) return;
     const work = f.client.granted?.level !== 'lesen';
     const gone = f.over.has(pty) || f.away.has(pty);
-    if (method === 'write') { if (work && !gone) f.client.write(pty, String(args[1])); else f.client.miss(pty, String(args[1]), false, gone); }
+    if (method === 'write') { if (work && !gone) f.client.write(pty, String(args[1])); else f.client.miss(pty, String(args[1]), false, gone ? 'gone' : undefined); }
     else if (work && f.client.input(method, [pty, ...args.slice(1)])) f.owed.delete(pty);
   }
   /** Getipptes ging verloren: Terminal und Länge, nie der Text selbst, er kann ein Passwort sein */
   private unsent(f: Far, lost: Unsent[]): void {
-    for (const u of lost) this.o.on.toast('error', msg(u.maybe ? 'remote.errTypedLost' : u.gone ? 'remote.errTypedGone' : 'remote.errTyped', { n: u.chars, title: f.titles.get(u.ptyId) || 'Terminal', name: f.name }));
+    for (const u of lost) this.o.on.toast('error', msg(u.maybe ? 'remote.errTypedLost' : u.why === 'gone' ? 'remote.errTypedGone' : u.why ? 'remote.errTypedAsked' : 'remote.errTyped', { n: u.chars, title: f.titles.get(u.ptyId) || 'Terminal', name: f.name }));
   }
   /** Was beim Ziehen nicht hinausging, kommt nach: Die Oberfläche meldet eine Größe nur, wenn sie sich ändert */
   private resize(f: Far): void {
@@ -918,7 +919,7 @@ const isLocalHost = (h: string): boolean => /^((.+\.)?localhost\.?|127\.\d+\.\d+
 const late = (): Promise<never> => new Promise((_, no) => { setTimeout(() => no(new PeerError(msg('remote.errSlow'))), SPREAD_MS).unref(); });
 const rule = (s: ShareRule): ShareRule => ({
   projects: s?.projects === 'alle' || s?.projects === 'auswahl' ? s.projects : 'keine', level: s?.level === 'arbeiten' ? 'arbeiten' : 'lesen',
-  ids: Array.isArray(s?.ids) ? [...new Set(s.ids.filter((x) => typeof x === 'string' && !peerOf(x)))] : [],
+  ids: Array.isArray(s?.ids) ? [...new Set(s.ids.filter((x) => typeof x === 'string' && !peerOf(x)))] : [], ...(typeof s?.limits === 'boolean' ? { limits: s.limits } : {}),
 });
 /** Leere Antwort nach der Form der Methode, wenn es keine gibt */
 const empty = (s: Shape): unknown => fit(s, {}, { strict: false, id: () => null }) ?? '';

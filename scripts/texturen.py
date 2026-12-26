@@ -1,7 +1,8 @@
 """Erzeugt die Oberflächen und das App-Symbol: Hammerschlaglack, Lochwand, werkbank.ico. Aufruf: python scripts/texturen.py"""
+# Nur die Symbole der Pakete: python -c "import sys; sys.path.insert(0, 'scripts'); import texturen; texturen.paketsymbole()"
 import pathlib
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 IMG = ROOT / "src/renderer/img"
@@ -41,10 +42,11 @@ def lochwand(step=56, s=8):
     im.resize((step, step), Image.Resampling.LANCZOS).save(IMG / "lochwand.png", optimize=True)
 
 
-def symbol():
-    """Die gelochte Marke mit W, auf Maschinenlack."""
+def zeichnung(flaeche=True):
+    """Die gelochte Marke mit W, auf Maschinenlack, 1024 × 1024. Ohne Fläche nur die Marke."""
     n = 1024; im = Image.new("RGBA", (n, n)); d = ImageDraw.Draw(im)
-    d.rounded_rectangle((24, 24, n - 24, n - 24), 190, fill="#3E5246")
+    if flaeche:
+        d.rounded_rectangle((24, 24, n - 24, n - 24), 190, fill="#3E5246")
     d.ellipse((132, 150, n - 132, n - 114), fill="#22312A")
     d.ellipse((132, 122, n - 132, n - 142), fill="#FFD02B")
     d.ellipse((166, 156, n - 166, n - 176), outline="#1C1902", width=16)
@@ -53,9 +55,36 @@ def symbol():
     try: font.set_variation_by_name("Bold")
     except Exception: pass
     d.text((n / 2, 560), "W", font=font, fill="#1C1902", anchor="mm")
+    return im
+
+
+def symbol():
+    """Das Symbol der App unter Windows, dazu die Größen für die Pakete unter Linux und macOS."""
+    im = zeichnung()
     (ROOT / "assets").mkdir(exist_ok=True)
     im.resize((256, 256), Image.Resampling.LANCZOS).save(ROOT / "assets/werkbank.ico", sizes=[(s, s) for s in (16, 20, 24, 32, 40, 48, 64, 128, 256)])
     im.resize((256, 256), Image.Resampling.LANCZOS).save(ROOT / "assets/werkbank.png")
+    paketsymbole()
 
 
-hammerschlag(); lochwand(); symbol()
+def paketsymbole():
+    """Linux nimmt dieselbe Zeichnung je Größe. macOS will Apples Raster: ein Quadrat von 824 Punkten mit Radius 185
+    mitten auf 1024, mit leisem Schatten, und darauf die Marke im selben Verhältnis."""
+    linux = ROOT / "assets/linux"; linux.mkdir(parents=True, exist_ok=True)
+    im = zeichnung()
+    for s in (16, 24, 32, 48, 64, 128, 256, 512):
+        im.resize((s, s), Image.Resampling.LANCZOS).save(linux / f"{s}x{s}.png", optimize=True)
+    n, q = 1024, 4  # vierfach gezeichnet, damit die Rundung glatt wird
+    maske = Image.new("L", (n * q, n * q)); ImageDraw.Draw(maske).rounded_rectangle((100 * q, 100 * q, 924 * q - 1, 924 * q - 1), 185 * q, fill=255)
+    maske = maske.resize((n, n), Image.Resampling.LANCZOS)
+    mac = Image.new("RGBA", (n, n))
+    schatten = Image.new("RGBA", (n, n)); schatten.paste((0, 0, 0, 80), (0, 12), maske)
+    mac.alpha_composite(schatten.filter(ImageFilter.GaussianBlur(14)))
+    platte = Image.new("RGBA", (n, n), "#3E5246")
+    platte.alpha_composite(zeichnung(flaeche=False).resize((824, 824), Image.Resampling.LANCZOS), (100, 100))
+    mac.paste(platte, (0, 0), maske)
+    mac.save(ROOT / "assets/werkbank.icns")
+
+
+if __name__ == "__main__":
+    hammerschlag(); lochwand(); symbol()

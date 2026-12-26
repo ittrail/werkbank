@@ -26,11 +26,14 @@ function world(): State {
     s.contacts.push({ id: `kontakt-${m}`, projectId, name: m, role: m, company: m, email: `${m}@x.at`, phone: '1', note: m });
     s.apps.push({ id: String(5000 + s.apps.length), projectId, port: 5000 + s.apps.length, url: `http://localhost:${5000 + s.apps.length}/`, title: m, process: 'node.exe', pid: 99, sessionId, ptyId: `pty-shell-${m}` });
     s.scripts.push({ projectId, dir: root, name: 'dev', command: `echo ${m}` });
+    s.plans.push({ id: `plan-${m}`, projectId, title: m, prompt: `Auftrag ${m}`, time: '07:30', repeat: 'taeglich', days: [], date: '', on: true, next: t, runs: [{ at: t, result: 'gestartet', sessionId }] });
     s.meetings.push({ id: `${root}\\besprechung`.toLowerCase() + m, projectId, name: `Besprechung ${m}`, dir: `${root}\\Besprechung`, at: t, durationS: 60, audio: [{ kind: 'mic', file: 'a_mic.mp3', offsetS: 0 }], videos: [{ id: 'v', file: 'videos/v1.mp4', startS: 0, stopS: 5, width: 10, height: 10 }], shots: [{ id: 's', file: 'screenshots/s1.png', annotated: 'screenshots/s1-notiz.png', t: 1, description: m }], attention: [{ start: 1, end: 2 }], transcript: 'x_transkript.md', linked: false });
   }
   // Querverbindungen, über die etwas durchsickern könnte
   s.scripts.push({ projectId: pid('alpha'), dir: ROOT.unter, name: 'dev', command: 'npm run dev' });
   s.sessions.push({ ...s.sessions[2], id: 'sitzung-verschoben', projectId: pid('alpha'), title: 'Hierher verschoben', lastPrompt: '', ptyId: 'pty-verschoben' }, { ...s.sessions[0], id: 'sitzung-weg-GEHEIM', projectId: pid('geheim'), ptyId: 'pty-weg-GEHEIM' });
+  // Ein Lauf, dessen Sitzung jetzt woanders liegt, und ein Grund, der einen fremden Ordner nennt
+  s.plans.push({ ...s.plans[0], id: 'plan-quer', runs: [{ at: t, result: 'fehlgeschlagen', sessionId: 'sitzung-GEHEIM', why: { k: 'main.folderGone', p: { dir: 'C:\\Projects\\GEHEIM\\x' } } }, { at: t, result: 'fehlgeschlagen', why: 'EPERM: open C:\\Projects\\VERSTECKT\\y' }] });
   s.apps.push({ ...s.apps[0], id: '6000', port: 6000, sessionId: 'sitzung-GEHEIM', ptyId: 'pty-shell-GEHEIM' });
   s.assets.push({ ...s.assets[0], id: 'asset-fremder-ordner', path: 'C:\\Projects\\GEHEIM\\plan.md' }, { ...s.assets[0], id: 'asset-fremde-sitzung', sessionId: 'sitzung-GEHEIM' });
   s.links.push({ ...s.links[0], id: `${pid('alpha')} file:///c:/PRIVAT`, url: 'file:///C:/PRIVAT' });
@@ -49,7 +52,7 @@ function refused(fn: () => unknown, why?: Reason | Reason[], note = ''): void {
 
 /* ---------------------------------------------------------------- Argumente aus der Tabelle erzeugen */
 
-const COLL: Partial<Record<Kind, 'sessions' | 'assets' | 'links' | 'sitebin' | 'contacts' | 'meetings'>> = { session: 'sessions', asset: 'assets', link: 'links', site: 'sitebin', contact: 'contacts', meeting: 'meetings' };
+const COLL: Partial<Record<Kind, 'sessions' | 'assets' | 'links' | 'sitebin' | 'contacts' | 'meetings' | 'plans'>> = { session: 'sessions', asset: 'assets', link: 'links', site: 'sitebin', contact: 'contacts', meeting: 'meetings', plan: 'plans' };
 /** Eine Kennung dieser Art aus dem Projekt */
 function idOf(of: Kind, n: string): string {
   if (of === 'project') return pid(n);
@@ -61,7 +64,7 @@ function idOf(of: Kind, n: string): string {
 function make(s: Shape, ids: (of: Kind) => string): unknown {
   switch (s.t) {
     case 'id': return ids(s.of);
-    case 'text': return 'text'; case 'num': return Math.max(s.min, 2); case 'flag': return true; case 'one': return s.of[0];
+    case 'text': return s.re ? '07:30' : 'text'; case 'num': return Math.max(s.min, 2); case 'flag': return true; case 'one': return s.of[0];
     case 'list': return [make(s.of, ids)]; case 'url': return 'https://a.at/'; case 'file': case 'rel': return 'a.txt'; case 'msg': return 'x';
     case 'obj': case 'result': return Object.fromEntries(Object.entries(s.of).map(([k, x]) => [k, make(x, ids)]));
   }
@@ -83,7 +86,7 @@ function argsFor(method: string, home: string, n = -1, other = ''): { args: any[
 test('Ansehen: aus der ganzen Tabelle geht nur Lesendes durch', () => {
   for (const rule of [some('lesen'), all('lesen')]) {
     const through = methods.filter((m) => { try { guard(m, argsFor(m, 'alpha').args, rule, S, full); return true; } catch (e) { assert.ok(e instanceof Refused, `${m}: ${e}`); assert.ok(['recht', 'unbekannt'].includes(e.reason)); return false; } });
-    assert.deepEqual(through.sort(), ['assetText', 'history', 'meetingText', 'replay', 'search', 'terms', 'viewing']); // von Hand geschrieben: Wer die Tabelle ändert, muss hier vorbei
+    assert.deepEqual(through.sort(), ['assetText', 'history', 'meetingText', 'replay', 'search', 'searchAnswers', 'terms', 'usage', 'viewing']); // von Hand geschrieben: Wer die Tabelle ändert, muss hier vorbei
   }
   // Zusehen heißt nicht „hat er gesehen“: Der Hinweis auf dem anderen PC bleibt stehen
   assert.deepEqual(guard('viewing', [['pty-shell-alpha'], 'sitzung-alpha'], some('lesen'), S, extra), [['pty-shell-alpha'], '']);
@@ -225,7 +228,7 @@ test('Rückgängig nur, was dieselbe Gegenstelle entfernt hat und noch freigegeb
   const removed = new Map<string, string>(), own: Extra = { terms, removed };
   refused(() => guard('undo', ['sitzung-alpha'], some(), S, own), 'fremd'); refused(() => guard('undo', ['sitzung-alpha'], some(), S, { terms }), 'fremd');
   const undoable = methods.filter((m) => route(m).removes);
-  assert.deepEqual(undoable.sort(), ['hideAsset', 'hideSession', 'removeContact', 'removeLink', 'removeSite']);
+  assert.deepEqual(undoable.sort(), ['hideAsset', 'hideSession', 'removeContact', 'removeLink', 'removePlan', 'removeSite']);
   for (const m of undoable) { const a = guard(m, argsFor(m, 'alpha').args, some(), S, own), r = removal(m, a, S)!; assert.deepEqual(r, { id: a[0], projectId: pid('alpha') }); removed.set(r.id, r.projectId); assert.deepEqual(guard('undo', [r.id], some(), S, own), [r.id]); }
   refused(() => guard('undo', ['sitzung-alpha'], { ...some(), ids: [pid('beta')] }, S, own), 'fremd');
   assert.equal(removal('history', ['sitzung-alpha'], S), undefined); assert.equal(removal('hideSession', ['gibt-es-nicht'], S), undefined);

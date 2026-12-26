@@ -1,15 +1,16 @@
 import { useMemo, useState } from 'react';
 import { t, tx } from '../shared/i18n';
 import { T } from './T';
-import { Button, Token } from './bits';
+import { Button, Kbd, Token } from './bits';
 import { api, needsYou, setUi, showDialog, showMenu, useStore } from './store';
 import { openProject } from './dock-api';
 import { peerLabel, PeerName } from './RemotePane';
 import { peerOf } from '../shared/peer';
+import { keysOf } from '../shared/tasten';
 import { projectMenu } from './menus';
 import { useProjects } from './Sidebar';
 import { SessionTable } from './ProjectPane';
-import { dateTime, gb, keys } from './format';
+import { dateTime, gb } from './format';
 
 /** Die Tafel: oben hängen die Projektmarken wie am Werkzeugbrett, darunter alle Sitzungen nach Dringlichkeit. */
 export function HomePane() {
@@ -52,7 +53,7 @@ function Intro() {
     <section className="intro" aria-labelledby="intro">
       <h2 id="intro">{t('home.intro')}</h2>
       <p>{t('home.introFound', { sessions: t('common.sessions', { n: s.sessions.length }), n: s.projects.length })} {t('home.introHow')}</p>
-      <dl><div><dt><kbd>{keys('ctrl', 'space')}</kbd></dt><dd>{t('home.introJump')}</dd></div><div><dt>{t('home.introDrag')}</dt><dd>{t('home.introDragText')}</dd></div><div><dt><kbd>F1</kbd></dt><dd>{t('home.introKeys')}</dd></div></dl>
+      <dl><div><dt><Kbd k={keysOf('jump')} /></dt><dd>{t('home.introJump')}</dd></div><div><dt>{t('home.introDrag')}</dt><dd>{t('home.introDragText')}</dd></div><div><dt><Kbd k={keysOf('keys')} /></dt><dd>{t('home.introKeys')}</dd></div></dl>
       <div className="actions">{ext.length > 0 && <Button icon="park" onClick={() => showDialog({ kind: 'tidy' })}>{t(mem ? 'home.introOpenMem' : 'home.introOpen', { n: ext.length, mem: gb(mem) })}</Button>}<Button kind="main" onClick={() => setUi({ introDone: true })}>{t('home.introDone')}</Button></div>
     </section>
   );

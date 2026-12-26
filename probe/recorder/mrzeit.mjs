@@ -1,0 +1,1 @@
+import { player } from '../../test/abspieler.mjs'; const c = await player(), t = Array.from({ length: 82 }, (_, i) => i * 0.1 + 0.05), r = await c.read(process.argv[2], t); console.log(r.duration, r.frames.map((f) => f.n).join(' ')); await c.close();

@@ -1,6 +1,10 @@
 {
   "openProject": "{name} öffnen",
-  "showFolder": "Ordner im Explorer zeigen",
+  "showFolder": {
+    "win32": "Ordner im Explorer zeigen",
+    "darwin": "Ordner im Finder zeigen",
+    "linux": "Ordner im Dateimanager zeigen"
+  },
   "handOver": "Mitgeben",
   "handOverTitle": "Mitgeben: Asset, Meeting oder Ansprechpartner in die Eingabe legen",
   "park": "Parken",
@@ -18,6 +22,8 @@
   "giveMeetingText": "Lies das Meeting-Protokoll {file}.",
   "giveContact": "Kontakt {name}",
   "dropNote": "Loslassen: Datei kommt in die Assets, der Pfad in die Eingabe",
+  "copy": "Kopieren",
+  "paste": "Einfügen",
   "history": "Verlauf",
   "historyLoading": "Verlauf wird gelesen …",
   "historyEmpty": "Zu dieser Sitzung ist noch nichts gespeichert.",
@@ -27,14 +33,31 @@
     "one": "{n} Bild dabei",
     "other": "{n} Bilder dabei"
   },
+  "prompts": "Deine Nachrichten",
+  "promptBack": "Zu deiner vorigen Nachricht",
+  "promptOn": "Zu deiner nächsten Nachricht",
   "steps": {
     "one": "{n} Arbeitsschritt",
     "other": "{n} Arbeitsschritte"
   },
   "starting": "Claude startet und liest den Verlauf ein. Das Terminal erscheint, sobald es bereit ist.",
   "startingSlow": {
-    "one": "Seit {n} Sekunde. Windows startet Programme gerade langsam, du kannst inzwischen woanders weitermachen.",
-    "other": "Seit {n} Sekunden. Windows startet Programme gerade langsam, du kannst inzwischen woanders weitermachen."
+    "win32": {
+      "one": "Seit {n} Sekunde. Windows startet Programme gerade langsam, du kannst inzwischen woanders weitermachen.",
+      "other": "Seit {n} Sekunden. Windows startet Programme gerade langsam, du kannst inzwischen woanders weitermachen."
+    },
+    "darwin": {
+      "one": "Seit {n} Sekunde. macOS startet Programme gerade langsam, du kannst inzwischen woanders weitermachen.",
+      "other": "Seit {n} Sekunden. macOS startet Programme gerade langsam, du kannst inzwischen woanders weitermachen."
+    },
+    "linux": {
+      "one": "Seit {n} Sekunde. Programme starten gerade langsam, du kannst inzwischen woanders weitermachen.",
+      "other": "Seit {n} Sekunden. Programme starten gerade langsam, du kannst inzwischen woanders weitermachen."
+    }
+  },
+  "startingSlowFar": {
+    "one": "Seit {n} Sekunde. Auf {name} starten Programme gerade langsam, du kannst inzwischen woanders weitermachen.",
+    "other": "Seit {n} Sekunden. Auf {name} starten Programme gerade langsam, du kannst inzwischen woanders weitermachen."
   },
   "externBusy": "Arbeitet gerade in einem anderen Terminal.",
   "externBusyHint": "Sobald die Sitzung fertig ist, kannst du sie hierher holen.",
@@ -52,5 +75,9 @@
   "sizedBy": "Größe bestimmt gerade {name}. Hier übernehmen",
   "farGone": "Die Sitzung liegt auf dem anderen PC. Sie erscheint hier von selbst, sobald er wieder da ist.",
   "farHistory": "Der Verlauf liegt auf {name}. Er erscheint hier, sobald der PC wieder da ist.",
-  "sizedByOnly": "Größe bestimmt gerade {name}"
+  "sizedByOnly": "Größe bestimmt gerade {name}",
+  "spot": "Du liest eine frühere Stelle.",
+  "spotTerm": "Zum Terminal",
+  "spotEnd": "Zum Ende des Verlaufs",
+  "spotGone": "Diese Stelle ist nicht mehr zu finden."
 }

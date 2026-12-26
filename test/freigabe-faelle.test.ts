@@ -46,11 +46,11 @@ function refused(f: () => unknown, why?: Reason | Reason[], note = ''): void {
 
 test('Die Tabelle nennt für jeden Aufruf genau ein Recht, von Hand gegengelesen', () => {
   const by = (right?: string): string[] => Object.keys(ROUTES).filter((m) => route(m).right === right && route(m).kind !== 'ereignis').sort();
-  assert.deepEqual(by('lesen'), ['assetText', 'history', 'meetingText', 'replay', 'search', 'terms', 'viewing']);
-  assert.deepEqual(by('arbeiten'), ['assetFile', 'closeTerm', 'createProject', 'cwds', 'endExternal', 'folders', 'hideAsset', 'hideSession', 'meetingProtocol', 'moveSession', 'newSession', 'openSession', 'openShell', 'park', 'pinLink', 'removeContact', 'removeLink', 'removeMeeting', 'removeSite',
-    'renameMeeting', 'resize', 'saveContact', 'saveLink', 'saveSite', 'seen', 'setKeep', 'sitePassword', 'submit', 'undo', 'updateProject', 'write']);
+  assert.deepEqual(by('lesen'), ['assetText', 'history', 'meetingText', 'replay', 'search', 'searchAnswers', 'terms', 'usage', 'viewing']);
+  assert.deepEqual(by('arbeiten'), ['assetFile', 'closeTerm', 'createProject', 'cwds', 'endExternal', 'folders', 'hideAsset', 'hideSession', 'meetingProtocol', 'moveSession', 'newSession', 'openSession', 'openShell', 'park', 'pinLink', 'removeContact', 'removeLink', 'removeMeeting', 'removePlan', 'removeSite',
+    'renameMeeting', 'resize', 'saveContact', 'saveLink', 'savePlan', 'saveSite', 'seen', 'setGoOn', 'setKeep', 'setPlan', 'sitePassword', 'submit', 'undo', 'updateProject', 'write']);
   assert.deepEqual(by(undefined), ['addAssets', 'badge', 'clipboardText', 'copy', 'copySitePassword', 'dismissLost', 'dismissTrouble', 'firstLook', 'linkMeeting', 'loadLayout', 'localUrl', 'openAsset', 'openExternal', 'pasteImage', 'pathOf', 'pickAssets', 'pickFolder', 'recorderClose', 'recorderCmd', 'recorderEditShot', 'recorderOpen', 'recorderRemoveRegion', 'recorderStart',
-    'remoteCancelPairing', 'remoteConfirm', 'remoteEnable', 'remoteInvite', 'remoteJoin', 'remoteRemove', 'remoteSetup', 'remoteUpdate', 'revealAsset', 'revealMeeting', 'revealPath', 'saveLayout', 'saveSettings', 'setTheme', 'state', 'unlockSite', 'windowsBuild']);
+    'remoteCancelPairing', 'remoteConfirm', 'remoteEnable', 'remoteInvite', 'remoteJoin', 'remoteRemove', 'remoteSetup', 'remoteUpdate', 'revealAsset', 'revealMeeting', 'revealPath', 'saveLayout', 'saveSettings', 'setTheme', 'state', 'system', 'unlockSite', 'windowsBuild']);
 });
 
 type Name = 'frei' | 'fremd' | 'darin' | 'versteckt';
@@ -70,12 +70,13 @@ test('Jeder Aufruf mal Recht mal Projekt innen, daneben, darunter und ausgeblend
       st.links.push({ id: `link ${n}`, projectId: p, url: 'https://a.at/', title: '', pinned: false, manual: true, by: 'du', at: 1 });
       st.sitebin.push({ id: `site ${n}`, projectId: p, name: n, url: 'https://a.at/', domains: [], isProtected: true, hasPassword: true, editUrl: '', at: 1, manual: true });
       st.contacts.push({ id: `contact ${n}`, projectId: p, name: n, role: '', company: '', email: '', phone: '', note: '' });
+      st.plans.push({ id: `plan ${n}`, projectId: p, title: n, prompt: n, time: '07:30', repeat: 'taeglich', days: [], date: '', on: true, next: 1, runs: [] });
       terms.push({ id: `pty ${n}`, kind: 'shell', sessionId: '', projectId: p, name: '', icon: '', exited: false }); removed.set(`entry ${n}`, p);
     }
     const make = (s: Shape, of: (k: Kind) => string): unknown => {
       switch (s.t) {
         case 'id': return of(s.of);
-        case 'num': return Math.max(s.min, 2); case 'flag': return true; case 'one': return s.of[0]; case 'url': return 'https://a.at/'; case 'text': return 'x'; case 'list': return [make(s.of, of)];
+        case 'num': return Math.max(s.min, 2); case 'flag': return true; case 'one': return s.of[0]; case 'url': return 'https://a.at/'; case 'text': return s.re ? '07:30' : 'x'; case 'list': return [make(s.of, of)];
         case 'obj': case 'result': return Object.fromEntries(Object.entries(s.of).map(([k, x]) => [k, make(x, of)]));
         default: return 'x';
       }

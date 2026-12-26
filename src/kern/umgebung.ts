@@ -10,6 +10,8 @@ export interface Umgebung {
   version: string;
   /** Gebündelte Datei des Hintergrund-Threads (src/kern/indexer.ts) */
   indexer: string;
+  /** Gebündelte Datei der Threads, die Tokens zählen und in Antworten suchen (src/kern/zaehler.ts). Fehlt = Beides gibt es nicht */
+  counter?: string;
   /** Startet einen Terminalprozess (src/kern/terminal-host.ts): in Electron mit utilityProcess, unter Node mit nodeHost() */
   terminalHost(): HostProcess;
   /** Geheimnisse, an dieses Konto gebunden. '' = geht nicht, dann gibt es keine Verbindungen und kein gespeichertes Passwort */

@@ -1,0 +1,34 @@
+/* Fenster „Screenshot bearbeiten“: Farben, Schrift und Knöpfe kommen aus der App */
+@import "../renderer/styles.css";
+
+body.bild { display: flex; flex-direction: column; background: var(--tisch); }
+.bild svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; }
+.bild > header { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 10px 14px; background: var(--tisch2); border-bottom: 1px solid var(--linie); }
+.bild > header .btn { margin-left: auto; }
+.wahl { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 7px; background: var(--tisch3); }
+.wahl label, .farben > span { position: relative; display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 0 11px; border-radius: 5px; color: var(--ink2); font-size: 13.5px; }
+/* Der eigentliche Knopf liegt unsichtbar unter der Beschriftung, angeklickt wird diese */
+.wahl input[type="radio"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+.wahl label:hover { color: var(--ink); }
+.wahl :is(label, span):has(:checked) { background: var(--tisch); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / .28); }
+.wahl :is(label, span):has(:focus-visible) { outline: 2px solid var(--fokus); outline-offset: 2px; }
+.farben > span { padding: 0 8px; }
+.wahl.farben input { pointer-events: auto; }
+.farben i { pointer-events: none; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--tisch); box-shadow: 0 0 0 1px var(--linie2); }
+.farben :has(:checked) i { box-shadow: 0 0 0 2px var(--ink); }
+
+.bild main { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--tisch3); }
+.bild .stage { padding: 14px; overflow: hidden; }
+.blatt { position: relative; }
+.blatt canvas { display: block; background: var(--glas); box-shadow: 0 2px 8px rgb(0 0 0 / .35); cursor: crosshair; touch-action: none; }
+/* Fadenkreuz für die Tastatur: hell und dunkel zugleich, damit man es auf jedem Bild sieht */
+#kreuz { position: absolute; width: 25px; height: 25px; margin: -12px 0 0 -12px; pointer-events: none; filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000);
+  background: linear-gradient(#fff, #fff) 50% 0 / 1px 100% no-repeat, linear-gradient(#fff, #fff) 0 50% / 100% 1px no-repeat; }
+.blatt input#text { position: absolute; width: 260px; max-width: 100%; border: 2px solid var(--fokus); box-shadow: 0 3px 12px rgb(0 0 0 / .4); }
+#hilfe { flex: none; padding: 0 14px 10px; text-align: center; font-size: 12.5px; }
+
+.bild > footer { flex: none; display: grid; gap: 10px; padding: 12px 14px 14px; border-top: 1px solid var(--linie); }
+.bild > footer textarea { display: block; resize: none; }
+.bild .dialog { width: min(420px, calc(100vw - 32px)); }
+.bild .dialog header { padding-bottom: 4px; }
+@media (forced-colors: active) { .farben i { forced-color-adjust: none; } .wahl :is(label, span):has(:checked) { outline: 2px solid Highlight; } }

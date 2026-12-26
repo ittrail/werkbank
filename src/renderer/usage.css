@@ -1,0 +1,82 @@
+/* Verbrauch: Zeile unten im Fenster und Seite. Die zwei Farben der Balken sind mit einem Prüfer für Farbfehlsichtigkeit gewählt, hell und dunkel eigens. */
+:root { --eigen: #1E7A50; --agents: #5C48A6; }
+:root[data-theme="nacht"] { --eigen: #4FA67A; --agents: #A08CE6; }
+
+.usage-line { flex: none; display: flex; align-items: center; gap: 6px 14px; min-height: 28px; margin-top: -3px; padding: 0 14px 3px; color: var(--lack-ink2); font-size: 12.5px; text-align: left; white-space: nowrap; overflow: hidden; }
+.usage-line:hover { color: var(--lack-ink); }
+.usage-line:focus-visible { outline-offset: -3px; }
+.usage-line b { color: var(--lack-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.usage-line strong { color: var(--lack-ink); font-weight: 600; }
+.line-account { flex: none; display: flex; align-items: center; gap: 12px; }
+.line-limit { flex: none; padding: 1px 0; }
+.line-limit.tight { padding: 1px 8px; margin: 0 -2px; border-radius: 5px; background: var(--schild); color: var(--schild-ink); }
+.line-limit.tight b { color: inherit; font-weight: 700; }
+.line-reset { margin-left: 7px; }
+.line-today { font-variant-numeric: tabular-nums; }
+@media (max-width: 900px) { .line-reset { display: none; } }
+
+.usage .page-title { margin-left: 0; }
+.usage .page-body h3 { font-size: 19px; }
+.usage-note { max-width: 64ch; margin: 8px 0; color: var(--ink2); }
+.usage-note:empty { margin: 0; }
+
+.accounts { display: grid; gap: 14px; }
+.accounts li { display: grid; grid-template-columns: minmax(150px, 220px) repeat(auto-fit, minmax(170px, 260px)); gap: 10px 32px; padding-bottom: 14px; border-bottom: 1px solid var(--linie); }
+.account-name { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.account-name strong { font: 600 17px/1.25 var(--gravur); }
+.accounts small { font-size: 12.5px; color: var(--ink2); }
+.account-limit { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 4px 8px; }
+.account-limit b { font: 600 19px/1.2 var(--gravur); font-variant-numeric: tabular-nums; }
+.account-limit b.tight { padding: 1px 7px 0; border-radius: 5px; background: var(--schild); color: var(--schild-ink); }
+.account-limit .meter, .account-limit small { grid-column: 1 / -1; }
+.meter { display: block; height: 8px; border-radius: 4px; background: var(--tisch3); overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: 4px; background: var(--eigen); }
+.meter.tight i { background: var(--schild); box-shadow: 0 0 0 1px var(--schild-tief) inset; }
+
+.usage-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin: 4px 0 12px; }
+.usage-bar.split { margin-top: 22px; }
+.usage-pick, .usage-pc, .usage-free, .usage-free label { display: flex; align-items: center; gap: 8px; }
+.usage-pick > span, .usage-pc > span, .usage-free span { font-size: 13px; color: var(--ink2); }
+.usage .seg { flex-wrap: wrap; }
+.usage-pc select { max-width: 220px; }
+
+.stale { opacity: .55; }
+.figures { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 34px; margin: 14px 0 18px; }
+.figures dt { font-size: 13px; color: var(--ink2); }
+.figures dd { margin: 0; font: 600 19px/1.2 var(--gravur); font-variant-numeric: tabular-nums; }
+.figures .first dd { font-size: 38px; line-height: 1; }
+.figures small { margin-left: 8px; font: 12.5px var(--schrift); color: var(--ink2); }
+
+.chart { margin: 0; }
+.chart figcaption { display: flex; width: fit-content; align-items: center; gap: 6px; margin-bottom: 16px; font-size: 13px; color: var(--ink2); }
+.key { display: inline-block; width: 11px; height: 11px; border-radius: 3px; background: var(--eigen); }
+.key.agents { background: var(--agents); }
+.chart figcaption .key.agents { margin-left: 12px; }
+.plot { position: relative; height: 180px; margin-left: 74px; }
+.grid { position: absolute; left: 0; right: 0; height: 1px; background: var(--linie); }
+.grid:first-child { background: var(--linie2); }
+.grid i { position: absolute; right: 100%; top: -9px; margin-right: 9px; font: 12px/18px var(--schrift); font-variant-numeric: tabular-nums; color: var(--ink2); white-space: nowrap; }
+.cols { position: absolute; inset: 0; display: flex; }
+.col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 2px; }
+.col.is { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.col i { width: calc(100% - 2px); max-width: 24px; min-height: 1px; background: var(--eigen); }
+.col i.agents { background: var(--agents); }
+.col i:first-child { border-radius: 4px 4px 0 0; }
+.tip { position: absolute; z-index: 2; bottom: calc(100% + 6px); display: flex; align-items: center; gap: 12px; padding: 5px 11px; border-radius: 6px; background: var(--ink); color: var(--tisch); font-size: 13px; white-space: nowrap; pointer-events: none; }
+.tip > span { display: inline-flex; align-items: center; gap: 6px; }
+.tip strong { font-variant-numeric: tabular-nums; }
+.tip .key { width: 12px; height: 3px; border-radius: 0; background: var(--eigen-hell); }
+.tip .key.agents { background: var(--agents-hell); }
+:root { --eigen-hell: #6CC79A; --agents-hell: #B9A8F2; }
+:root[data-theme="nacht"] { --eigen-hell: #1E7A50; --agents-hell: #5C48A6; }
+.marks { position: relative; height: 22px; margin-left: 74px; font-size: 12px; color: var(--ink2); }
+.marks span { position: absolute; top: 5px; transform: translateX(-50%); white-space: nowrap; }
+
+.usage-table { overflow-x: auto; }
+.usage .table tbody th { padding: 5px 12px 5px 0; border-bottom: 1px solid var(--linie); max-width: 380px; color: var(--ink); font-size: inherit; font-weight: 400; }
+.usage .table td { font-variant-numeric: tabular-nums; }
+.cell-plain { display: inline-flex; align-items: center; min-height: 26px; font-weight: 600; }
+.share-col { width: 22%; min-width: 60px; }
+.share-col i { display: block; height: 8px; border-radius: 0 4px 4px 0; background: var(--eigen); }
+@container (max-width: 760px) { .usage .opt { display: none; } .plot, .marks { margin-left: 62px; } .tip { flex-wrap: wrap; white-space: normal; gap: 2px 10px; max-width: 260px; } .figures .first { flex-basis: 100%; } .accounts li { grid-template-columns: 1fr; } }
+@media (forced-colors: active) { .col i, .meter, .meter i, .share-col i, .key { border: 1px solid CanvasText; } .col i.agents, .key.agents { background: CanvasText; forced-color-adjust: none; } .line-limit.tight, .account-limit b.tight { border: 1px solid; } }

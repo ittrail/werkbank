@@ -11,9 +11,10 @@ import { msg, type Msg } from '../shared/i18n';
 import { systemOf } from '../shared/peer';
 import type { PeerInfo, ShareRule } from '../shared/types';
 import { isRel, Refused } from './routes';
+import { showsLimits } from '../shared/verbrauch';
 import { discreet, guard, guardFile, guardTerm, guardTunnel, guardUpload, release, removal, scope, shareTerm, UPLOAD_MAX, type Extra } from './share';
 import { createDiffer } from './sync';
-import { PROTOCOL, type HostApi, type Secure, type TermSink } from './types';
+import { NotShown, PROTOCOL, type HostApi, type Secure, type Seen, type TermSink } from './types';
 import { BEAT, budget, cut, DEAD, exactly, GRACE, H2, LINE_WINDOW, parse, PeerError, readAll, readLines, watchdog } from './wire';
 
 export interface HostOptions {
@@ -58,6 +59,8 @@ class Feed {
   private code?: number;
   private off?: () => void;
   private stale = false;
+  /** Marke der Frage und die zuletzt geschickte; marked: In diesem Strom ging schon eine hinaus */
+  private mark = ''; private told?: string; private marked = false;
   /** Der bisherige Inhalt kommt gerade herein */
   private filling = false;
   private limit = 0;
@@ -69,10 +72,11 @@ class Feed {
     const mine = this.id = randomBytes(9).toString('base64url'), on = (f: () => void) => { if (this.id === mine && !this.stale) f(); };
     this.items = []; this.from = this.at = this.to = this.i = this.o = 0; this.code = undefined; this.stale = false; this.limit = Infinity;
     this.say({ n: mine });
+    this.mark = this.told = ''; this.marked = false;
     // Erst sagen, wie weit der Verlauf reicht, dann ihn schicken: Die Gegenstelle weiß sonst nicht, ab wann es läuft
     this.filling = true;
     let past: number | undefined;
-    this.off = this.attach({ live: () => on(() => { past ??= this.to; }), data: (d) => on(() => { if (d) this.push(d); }), size: (c, r) => on(() => this.push([c, r])), end: (code) => on(() => { this.code = code; this.pump(); }) });
+    this.off = this.attach({ live: () => on(() => { past ??= this.to; }), data: (d) => on(() => { if (d) this.push(d); }), size: (c, r) => on(() => this.push([c, r])), asks: (m) => on(() => { this.mark = m; this.pump(); }), end: (code) => on(() => { this.code = code; this.pump(); }) });
     this.filling = false;
     this.say({ v: past ?? this.to });
     this.limit = Math.max(MAX_WAITING, 2 * this.to); // der bisherige Inhalt allein darf nie zu viel sein, sonst finge es ewig neu an
@@ -96,6 +100,7 @@ class Feed {
         if (this.at + n <= pos && this.i < this.items.length - 1) { this.at += n; this.i++; } else { this.o = pos - this.at; this.at = pos; }
       }
       this.say({ w: this.id });
+      if (this.marked) this.told = undefined; // drüben kam sie vielleicht nicht mehr an, auch nicht, dass keine mehr offen ist
       this.say({ v: this.to });
     } else this.fresh();
     this.pump();
@@ -107,6 +112,8 @@ class Feed {
       if (this.stale) this.fresh();
       const x = this.next();
       if (x) { this.say(x); continue; }
+      // Erst, wenn alles davor hinaus ist: Die Marke heißt, dass die Frage dort zu sehen ist. Gezählt wird sie nicht, sonst verzählte sich eine ältere Werkbank
+      if (this.mark !== this.told) { this.say({ q: this.told = this.mark }); this.marked = true; }
       if (this.code !== undefined) { this.out.end(JSON.stringify({ e: this.code }) + '\n'); this.out = undefined; this.over(); }
       return;
     }
@@ -151,7 +158,8 @@ class Viewer {
   removed = new Map<string, string>();
   /** Lauf des Clients und die letzte ausgeführte Eingabe: So kommt nach einem Abriss nichts doppelt an */
   /** no: zuletzt abgelehntes Getipptes. Bleibt stehen, falls die Leitung reißt, bevor es drüben ist */
-  input = { run: '', last: 0, no: [] as number[] };
+  /** q: ebenso, was eine Frage beantwortet hätte, die dort noch nicht zu sehen war */
+  input = { run: '', last: 0, no: [] as number[], q: [] as number[] };
   tail: Promise<unknown> = Promise.resolve();
   purse = { left: MAX_HELD };
   pay = budget(1000, 100);
@@ -254,7 +262,7 @@ export class Host {
   }
 
   private rule(v: Viewer): ShareRule { return this.viewers.get(v.id) === v ? this.o.rule(v.id) : NONE; }
-  private granted(v: Viewer): NonNullable<PeerInfo['granted']> { const r = this.rule(v); return { projects: r.projects, level: r.level }; }
+  private granted(v: Viewer): NonNullable<PeerInfo['granted']> { const r = this.rule(v); return { projects: r.projects, level: r.level, limits: showsLimits(r) }; }
   private extra(v: Viewer): Extra { return { terms: [...this.terms.values()], removed: v.removed, real: this.o.real }; }
   private async loadTerms(v: Viewer): Promise<void> { this.terms = new Map(((await this.o.api.call(v.id, 'terms', [])) as TermInfo[]).map((t) => [t.id, t])); }
   private recheck(v: Viewer): void {
@@ -283,7 +291,7 @@ export class Host {
         case 'GET hallo':
           v.greeted = h['x-protokoll'] === String(PROTOCOL);
           if (!v.met) { v.met = true; this.o.hello?.(v.id, { ...(h['x-rolle'] === 'client' ? { role: 'client' } : {}), same: v.greeted }); this.o.change(); }
-          return answer(s, 200, { protocol: PROTOCOL, version: this.o.version, name: this.o.name(), granted: this.granted(v), system: systemOf(process.platform), can: ['submit'] });
+          return answer(s, 200, { protocol: PROTOCOL, version: this.o.version, name: this.o.name(), granted: this.granted(v), system: systemOf(process.platform), can: ['submit', 'verbrauch', 'antworten', 'plan'] });
         case 'GET stand': return this.stand(v, s);
         case 'POST ruf': return answer(s, 200, { v: await this.call(v, s, rest[0]) }, v.purse);
         case 'POST eingabe': return this.input(v, s, h);
@@ -353,24 +361,26 @@ export class Host {
     // Eine Bestätigung gilt auch für alle davor. Holt die andere Seite sie nicht ab, stapelt sich deshalb nichts
     const ack = (): void => {
       if (told === v.input.last || v.input.run !== run || s.destroyed || s.writableEnded || s.writableNeedDrain) return;
-      const no = v.input.no.filter((n) => n > told);
-      s.write(JSON.stringify({ a: told = v.input.last, ...(no.length ? { no } : {}) }) + '\n');
+      const [no, q] = [v.input.no, v.input.q].map((x) => x.filter((n) => n > told));
+      s.write(JSON.stringify({ a: told = v.input.last, ...(no.length ? { no } : {}), ...(q.length ? { q } : {}) }) + '\n');
     };
     s.on('drain', ack);
     s.respond({ ':status': 200, 'content-type': 'application/x-ndjson' });
-    v.tail = v.tail.then(() => { if (v.input.run !== run) v.input = { run, last: 0, no: [] }; ack(); });
+    v.tail = v.tail.then(() => { if (v.input.run !== run) v.input = { run, last: 0, no: [], q: [] }; ack(); });
     readLines(s, MAX_LINE, (x) => {
       if (!this.awake() || s.destroyed) return;
-      const [n, method, args] = Array.isArray(x) ? x : [];
+      const [n, method, args, s4] = Array.isArray(x) ? x : [];
+      // Wer es nicht mitschickt, ist älter: Dort gilt eine Taste wie bisher dem, was gerade gefragt wird
+      const seen: Seen[] = method === 'write' && typeof s4?.q === 'string' ? [{ q: s4.q.slice(0, 200), once: s4.once === true }] : [];
       if (!Number.isSafeInteger(n) || !INPUT.has(method)) return cut(s);
       if (++waiting > 500) s.pause();
       v.tail = v.tail.then(async () => {
         if (--waiting < 100 && s.isPaused()) s.resume();
         if (v.input.run !== run || n <= v.input.last) return;
         v.input.last = n;
-        try { await this.loadTerms(v); await this.o.api.call(v.id, method, guard(method, args, this.rule(v), this.o.api.state(), this.extra(v))); }
+        try { await this.loadTerms(v); await this.o.api.call(v.id, method, [...guard(method, args, this.rule(v), this.o.api.state(), this.extra(v)), ...seen]); }
         // Nicht mehr erlaubt, oder das Terminal ist eben zu Ende gegangen. Wer tippte, erfährt es; die Zeile bleibt unter den 1000 Zeichen, die drüben gelesen werden
-        catch { if (method === 'write' && v.input.no.push(n) > 50) v.input.no.shift(); }
+        catch (e) { const list = e instanceof NotShown ? v.input.q : v.input.no; if (method === 'write' && list.push(n) > 50) list.shift(); }
         ack();
       });
     });

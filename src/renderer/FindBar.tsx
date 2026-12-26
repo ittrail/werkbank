@@ -3,12 +3,13 @@ import { t } from '../shared/i18n';
 import { IconButton } from './bits';
 import { setUi, useStore } from './store';
 import { focusPane } from './dock-api';
+import { withKeys } from './format';
 import type { LiveTerm } from './terminals';
 
 /** Was durchsucht wird: Terminal, Verlauf oder Webseite. Meldet Nummer und Anzahl der Treffer. */
 export interface Finder { find(q: string, back: boolean, again: boolean): void; clear(): void; onCount(f: (at: number, of: number) => void): () => void }
 
-export function FindBar({ id, finder, more }: { id: string; finder: Finder; /** Lädt weiteren Text nach, falls noch nicht alles da ist */ more?: () => Promise<void> }) {
+export function FindBar({ id, finder, more }: { id: string; finder: Finder; /** Lädt weiteren Text nach, falls noch nicht alles da ist */ more?: () => Promise<unknown> }) {
   const { ui } = useStore();
   const input = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState(''), [count, setCount] = useState<[number, number] | null>(null);
@@ -26,8 +27,8 @@ export function FindBar({ id, finder, more }: { id: string; finder: Finder; /** 
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); step(!e.shiftKey); } else if (e.key === 'Escape') { e.preventDefault(); close(); } }} />
       <span className="find-count" role="status">{!q || !count ? '' : count[1] ? t('find.count', { at: count[0] || '?', of: count[1] }) : t('find.none')}</span>
       {more && q && <button className="text-btn" title={t('find.earlierTip')} onClick={() => void more().then(() => requestAnimationFrame(() => finder.find(q, true, false)))}>{t('find.earlier')}</button>}
-      <IconButton n="up" label={t('find.previous')} onClick={() => step(true)} />
-      <IconButton n="down" label={t('find.next')} onClick={() => step(false)} />
+      <IconButton n="up" {...withKeys('find.previous', ['Enter'])} onClick={() => step(true)} />
+      <IconButton n="down" {...withKeys('find.next', ['shift', 'Enter'])} onClick={() => step(false)} />
       <IconButton n="close" label={t('find.close')} onClick={close} />
     </search>
   );
@@ -64,6 +65,13 @@ function ranges(box: HTMLElement, q: string): Range[] {
     r.setStart(nodes[a], i - from[a]); r.setEnd(nodes[b], to - from[b]); found.push(r);
   }
   return found;
+}
+
+/** Hebt in einem Abschnitt hervor, wonach gesucht wurde: genau so, wie es dasteht, sonst jedes Wort. Gibt die erste Stelle zurück */
+export function markIn(el: HTMLElement, q: string): Range | undefined {
+  const whole = ranges(el, q.trim()), hits = whole.length ? whole : q.trim().split(/\s+/).filter((w) => w.length > 1).flatMap((w) => ranges(el, w));
+  CSS.highlights.set('fund', new Highlight(...hits));
+  return hits.reduce<Range | undefined>((a, b) => (a && a.compareBoundaryPoints(Range.START_TO_START, b) <= 0 ? a : b), undefined);
 }
 
 /** Sucht im Verlauf und markiert über die Highlight-Schnittstelle, ohne den Text umzubauen. */

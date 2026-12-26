@@ -1,11 +1,12 @@
 /** Zwei und mehr Werkbanken ohne Fenster, verbunden über den echten Proxy. Davor sitzt ein Weiterleiter, der die Leitung kappen, sperren und drosseln kann. */
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import fs from 'node:fs';
 import http from 'node:http';
 import http2 from 'node:http2';
 import { createRequire } from 'node:module';
-import net, { type AddressInfo } from 'node:net';
+import net, { type AddressInfo, type Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import tls from 'node:tls';
@@ -263,7 +264,7 @@ test('Kopplung: Link, Ziffern, gemeinsamer Stand, und was dabei schiefgehen kann
   assert.deepEqual([drei.id, drei.peer, drei.level, drei.offline], [b.far(at('drei')), b.id, 'lesen', undefined]);
   assert.deepEqual([eins.id, eins.level], [a.far(at('eins')), 'arbeiten']);
   assert.deepEqual(b.mix.sessions.map((s) => s.id).sort(), [a.far('s1'), 's3'].sort(), 'die Sitzung aus „zwei“ bleibt drüben');
-  assert.deepEqual([a.peer(b)!.name, a.peer(b)!.granted, b.peer(a)!.granted], ['Laptop', { projects: 'alle', level: 'lesen' }, { projects: 'auswahl', level: 'arbeiten' }]);
+  assert.deepEqual([a.peer(b)!.name, a.peer(b)!.granted, b.peer(a)!.granted], ['Laptop', { projects: 'alle', level: 'lesen', limits: true }, { projects: 'auswahl', level: 'arbeiten', limits: false }]);
   assert.equal(a.hub.state().pairing, null);
 
   // Änderungen kommen als Unterschied an, unveränderte Einträge bleiben dieselben Objekte
@@ -572,7 +573,9 @@ const gc = (setFlagsFromString('--expose_gc'), runInNewContext('gc') as () => vo
 const held = (): number => { gc(); gc(); const m = process.memoryUsage(); return (m.heapUsed + m.external) / 1048576; };
 test('Träge oder verschwundene Gegenstelle: Speicher und Vorrat bleiben begrenzt', async () => {
   const { a, b, net } = await two(), t = a.term('t1', 'eins', 's1'), P = a.far(at('eins'));
-  const web = http.createServer((_q, r) => { endless(1e9, (n) => { served += n; }).pipe(r); r.on('close', () => r.destroy()); }); let served = 0, sent = 0, took = 0;
+  // Gezählt wird, was die Werkbank von der Seite liest, nicht was der Server loswird: Windows nimmt auf 127.0.0.1 manchmal Hunderte MB an, die niemand liest
+  const web = http.createServer((_q, r) => { endless(2e8, () => {}).pipe(r); r.on('close', () => r.destroy()); }), readers: Socket[] = [], served = (): number => readers.reduce((n, s) => n + s.bytesRead, 0); let sent = 0, took = 0;
+  const seen = (m: unknown): void => { const { socket } = m as { socket: Socket }; socket.once('connect', () => { if (socket.remotePort === port) readers.push(socket); }); }; subscribe('net.client.socket', seen); cleanup.push(() => { unsubscribe('net.client.socket', seen); });
   await new Promise((r) => web.listen(0, '127.0.0.1', () => r(0))); cleanup.push(() => { web.closeAllConnections(); web.close(); });
   const port = (web.address() as AddressInfo).port;
   a.asset('film', 'eins', 'film.mp4', Buffer.alloc(0)); a.files.set('film', { type: 'video/mp4', data: Buffer.alloc(0), endless: 1e9 });
@@ -597,11 +600,11 @@ test('Träge oder verschwundene Gegenstelle: Speicher und Vorrat bleiben begrenz
     }
   };
   await flood(3000);
-  const slow = [a.made, served, sent];
+  const slow = [a.made, served(), sent];
   net.rate = 1; await flood(2500); // steht still, ohne abzureißen
   net.rate = 0; net.closed = true; net.cut(); await flood(1500); // ganz weg
-  console.log(`      angeboten: ${Math.round(printed / 1e6)} MB Terminal, je 1 GB Datei, Seite und Hochladen. Gelesen: ${[a.made, served, sent].map((n) => (n / 1e6).toFixed(1)).join(' / ')} MB. Festgehalten ${Math.round(base)} MB, höchstens ${Math.round(top)} MB; belegt ${Math.round(process.memoryUsage.rss() / 1048576)} MB`);
-  assert.ok(Math.max(...slow, a.made, served, sent) < 30e6, `ohne Rückstau gelesen: ${slow} dann ${[a.made, served, sent]}`);
+  console.log(`      angeboten: ${Math.round(printed / 1e6)} MB Terminal, Datei, Seite und Hochladen ohne Ende. Gelesen: ${[a.made, served(), sent].map((n) => (n / 1e6).toFixed(1)).join(' / ')} MB. Festgehalten ${Math.round(base)} MB, höchstens ${Math.round(top)} MB; belegt ${Math.round(process.memoryUsage.rss() / 1048576)} MB`);
+  assert.ok(readers.length > 0 && served() > 0, 'die Seite wurde gar nicht geladen'); assert.ok(Math.max(...slow, a.made, served(), sent) < 30e6, `ohne Rückstau gelesen: ${slow} dann ${[a.made, served(), sent]}`);
   // Allein das Terminal bot rund 70 MB an. Warten dürfen davon höchstens 3 Millionen Zeichen, dann beginnt es neu
   assert.ok(top - base < 30, `festgehalten wurden ${Math.round(top - base)} MB mehr`);
   page.destroy(); await film; await up;
@@ -906,7 +909,7 @@ test('Reine App: Rolle kommt an und bleibt, niemand wählt sie an, ihr Zustand f
   await a.hub.setup({ proxy: net.url }); await phone.pair(a, LOOK);
   // Solange sie sich nicht vorgestellt hat, gilt sie als Werkbank, und es klingelt
   await until('angewählt', () => phone.calls > 0); assert.equal(me().role, undefined);
-  assert.deepEqual((await phone.hello(CLIENT)).granted, { projects: 'alle', level: 'lesen' });
+  assert.deepEqual((await phone.hello(CLIENT)).granted, { projects: 'alle', level: 'lesen', limits: true });
   await until('verbunden', () => me().status === 'verbunden');
   assert.deepEqual([me().role, me().granted, saved(a).peers[0].role, a.mix.projects.length], ['client', null, 'client', 1]);
   phone.watch('t1'); await until('sieht zu', () => me().watching === 1);
@@ -1017,6 +1020,21 @@ test('Terminalstrom: Der Host sagt nach jedem Anfang, bis wohin es Verlauf ist, 
   assert.ok(all()[1].v <= count(all())); pc.exit('t1', 0); await until('Ende', () => late.at(-1).e === 0);
 });
 
+test('Terminalstrom: Die Marke einer Frage kommt nach allem, was bis dahin zu sehen war, zählt nicht mit und kommt nach einem Abriss noch einmal, auch wenn keine Frage mehr offen ist', async () => {
+  const A = createIdentity(), B = createIdentity(), q = line(), [cs, ss] = await Promise.all([secureClient(q.a, A, B.id), secureServer(q.b, B, () => true)]), pc = new Pc('Host');
+  pc.set({ projects: [project('eins')], sessions: [] }); const t = pc.term('t1', 'eins'), asks = (m: string): void => { for (const s of t.sinks) s.asks?.(m); }; pc.print('t1', 'Frage 1');
+  new Host({ api: pc, version: '1.3.0', name: () => 'Host', rule: () => ALL, change: () => {} }).serve(ss);
+  const h = http2.connect('https://werkbank', { createConnection: () => cs.socket }).on('error', () => {}); cleanup.push(() => h.destroy());
+  await new Promise((ok, no) => h.request({ ':path': '/hallo', 'x-protokoll': '1' }).on('error', no).on('end', () => ok(0)).resume());
+  const open = (ab?: string) => { const r = h.request({ ':path': '/terminal/t1', ...(ab ? { 'x-ab': ab } : {}) }).on('error', () => {}).setEncoding('utf8'), seen: any[] = []; let rest = ''; r.on('data', (d: string) => { const l = (rest + d).split('\n'); rest = l.pop()!; seen.push(...l.map((x) => JSON.parse(x))); }); return { r, seen }; };
+  const first = open(); await until('Verlauf', () => first.seen.length === 4); const id = first.seen[0].n, end = 'Frage 1'.length + 1;
+  asks('m1'); asks('m1'); pc.print('t1', '!'); asks('m2'); await until('beide Marken', () => first.seen.some((x) => x.q === 'm2')); assert.deepEqual(first.seen.slice(4), [{ q: 'm1' }, { d: '!' }, { q: 'm2' }]);
+  // Kommt der Leser nicht nach, wartet auch die Marke
+  first.r.pause(); for (let i = 0; i < 40; i++) pc.print('t1', 'x'.repeat(20_000)); asks('m3'); await wait(50); first.r.resume(); await until('m3', () => first.seen.at(-1).q === 'm3'); assert.equal(first.seen.map((x) => x.d ?? '').join(''), t.text);
+  first.r.close(http2.constants.NGHTTP2_CANCEL); await wait(50); asks('');
+  const second = open(`${id}:${end + 1 + 800_000}`); await until('wieder da', () => second.seen.length === 3); await wait(50); assert.deepEqual(second.seen, [{ w: id }, { v: end + 1 + 800_000 }, { q: '' }]);
+});
+
 test('Ältere Werkbank drüben: Ohne system gilt Windows, ohne Grenze des Verlaufs läuft das Terminal, und unbekannte Zeilen stören nicht', async () => {
   for (const [greeting, extra, want] of [[{}, false, 'win32'], [{ system: 'linux' }, true, 'linux'], [{ system: 'darwin' }, true, 'darwin'], [{ system: 'amiga' }, true, 'win32'], [{ system: { a: 1 } }, true, 'win32']] as const) {
     const A = createIdentity(), B = createIdentity(), q = line(), [cs, ss] = await Promise.all([secureClient(q.a, A, B.id), secureServer(q.b, B, () => true)]); (ss.socket as any).secureConnecting = false;
@@ -1062,7 +1080,7 @@ test('Andere Protokollnummer: kein Stand, klarer Status', async () => {
   const h = http2.connect('https://werkbank', { createConnection: () => cs2.socket });
   h.on('error', () => {});
   const get = (path: string, extra = {}): Promise<[number, any]> => new Promise((ok, no) => { const r = h.request({ ':path': path, ...extra }); let st = 0, b = ''; r.on('response', (x) => { st = x[':status']!; }).on('data', (d) => { b += d; }).on('end', () => ok([st, JSON.parse(b)])).on('error', no); });
-  assert.deepEqual(await get('/hallo', { 'x-protokoll': '0' }), [200, { protocol: 1, version: '1.1.0', name: 'Host', system: process.platform, granted: { projects: 'alle', level: 'arbeiten' }, can: ['submit'] }]);
+  assert.deepEqual(await get('/hallo', { 'x-protokoll': '0' }), [200, { protocol: 1, version: '1.1.0', name: 'Host', system: process.platform, granted: { projects: 'alle', level: 'arbeiten', limits: true }, can: ['submit', 'verbrauch', 'antworten', 'plan'] }]);
   assert.equal((await get('/stand'))[0], 404);
   assert.equal((await get('/gibtsnicht/../x'))[0], 404);
   assert.equal((await get('/%'))[0], 500);

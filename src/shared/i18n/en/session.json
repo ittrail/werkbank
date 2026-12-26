@@ -1,6 +1,10 @@
 {
   "openProject": "Open {name}",
-  "showFolder": "Show folder in Explorer",
+  "showFolder": {
+    "win32": "Show folder in Explorer",
+    "darwin": "Show folder in Finder",
+    "linux": "Show folder in file manager"
+  },
   "handOver": "Hand over",
   "handOverTitle": "Hand over: put an asset, meeting or contact into the input",
   "park": "Park",
@@ -18,6 +22,8 @@
   "giveMeetingText": "Read the meeting notes {file}.",
   "giveContact": "Contact {name}",
   "dropNote": "Drop to add the file to the assets and its path to the input",
+  "copy": "Copy",
+  "paste": "Paste",
   "history": "History",
   "historyLoading": "Reading history…",
   "historyEmpty": "Nothing has been saved for this session yet.",
@@ -27,14 +33,31 @@
     "one": "with {n} image",
     "other": "with {n} images"
   },
+  "prompts": "Your messages",
+  "promptBack": "To your previous message",
+  "promptOn": "To your next message",
   "steps": {
     "one": "{n} step",
     "other": "{n} steps"
   },
   "starting": "Claude is starting and reading the history. The terminal appears as soon as it is ready.",
   "startingSlow": {
-    "one": "{n} second so far. Windows is slow to start programs right now, so feel free to carry on elsewhere.",
-    "other": "{n} seconds so far. Windows is slow to start programs right now, so feel free to carry on elsewhere."
+    "win32": {
+      "one": "{n} second so far. Windows is slow to start programs right now, so feel free to carry on elsewhere.",
+      "other": "{n} seconds so far. Windows is slow to start programs right now, so feel free to carry on elsewhere."
+    },
+    "darwin": {
+      "one": "{n} second so far. macOS is slow to start programs right now, so feel free to carry on elsewhere.",
+      "other": "{n} seconds so far. macOS is slow to start programs right now, so feel free to carry on elsewhere."
+    },
+    "linux": {
+      "one": "{n} second so far. Programs are slow to start right now, so feel free to carry on elsewhere.",
+      "other": "{n} seconds so far. Programs are slow to start right now, so feel free to carry on elsewhere."
+    }
+  },
+  "startingSlowFar": {
+    "one": "{n} second so far. Programs are slow to start on {name} right now, so feel free to carry on elsewhere.",
+    "other": "{n} seconds so far. Programs are slow to start on {name} right now, so feel free to carry on elsewhere."
   },
   "externBusy": "Working in another terminal right now.",
   "externBusyHint": "Once the session has finished, you can bring it here.",
@@ -52,5 +75,9 @@
   "sizedBy": "{name} is setting the size. Take over here",
   "farGone": "This session lives on the other PC. It will appear here by itself as soon as that PC is back.",
   "farHistory": "The history is on {name}. It will appear here as soon as that PC is back.",
-  "sizedByOnly": "{name} is setting the size right now"
+  "sizedByOnly": "{name} is setting the size right now",
+  "spot": "You are reading an earlier part.",
+  "spotTerm": "To the terminal",
+  "spotEnd": "To the end of the history",
+  "spotGone": "This part can no longer be found."
 }

@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LANGS, locale, t, type Key } from '../shared/i18n';
 import type { Session, Settings } from '../shared/types';
-import { Button, Dialog, Field, IconButton, StatusIcon, Token } from './bits';
+import { Button, Dialog, Field, IconButton, Kbd, KeyText, StatusIcon, Token } from './bits';
 import { Icon } from './icons';
 import { canCreateOn, JoinDialog, peerFor, PeerFolders, PeerName } from './RemotePane';
+import { PlanDialog } from './PlanPane';
 import { rightsOf, whyNot } from './rights';
 import { peerKey, peerOf, withPeer } from '../shared/peer';
 import { api, showDialog, toast, useStore } from './store';
 import { openRemote, appNames, appsOf, giveTo, openProject, park, startAgent, wake } from './dock-api';
 import { age, gb, keys, quote, statusText } from './format';
+import { canRecord, isMac, isWindows, mod, modKey, RECORD_KEYS } from './system';
+import { keysOf, type Shortcut } from '../shared/tasten';
 import { basename } from '../shared/projects';
 import { T } from './T';
 
@@ -33,6 +36,7 @@ export function Dialogs() {
     case 'site': return <SiteDialog projectId={d.projectId} id={d.id} />;
     case 'link': return <LinkDialog projectId={d.projectId} id={d.id} />;
     case 'contact': return <ContactDialog projectId={d.projectId} id={d.id} />;
+    case 'plan': return <PlanDialog projectId={d.projectId} id={d.id} prompt={d.prompt} />;
     case 'move': return <Move sessionId={d.sessionId} />;
     case 'takeOver': return <TakeOver sessionId={d.sessionId} prompt={d.prompt} />;
   }
@@ -57,7 +61,7 @@ function NewAgent({ projectId, prompt: first, cwd: given }: { projectId: string;
         {browse && peer ? <><PeerFolders key={pid} peer={peer} project={pid} start={cwd || p?.root} onChange={setCwd} /><Button onClick={() => { setBrowse(false); if (!cwd) setCwd(dirs[0] ?? ''); }}>{t('dialogs.knownFolders')}</Button></> : <>
           {[...new Set([...dirs, ...(cwd && !dirs.includes(cwd) ? [cwd] : [])])].slice(0, 9).map((d) => <label key={d}><input type="radio" name="cwd" checked={cwd === d} onChange={() => setCwd(d)} /><span><strong>{basename(d)}</strong><small>{d}</small></span></label>)}
           <Button icon="folder" onClick={() => { if (r.far) setBrowse(true); else void api.pickFolder(cwd || p?.root).then((d) => { if (d) setCwd(d); }); }}>{t('dialogs.otherFolder')}</Button></>}</fieldset>
-      <Field label={t('dialogs.firstTask')} hint={t('dialogs.firstTaskHint')}><textarea rows={4} data-focus value={prompt} onChange={(e) => setPrompt(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); void go(); } }} /></Field>
+      <Field label={t('dialogs.firstTask')} hint={t('dialogs.firstTaskHint')}><textarea rows={4} data-focus value={prompt} onChange={(e) => setPrompt(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && mod(e)) { e.preventDefault(); void go(); } }} /></Field>
     </Dialog>
   );
 }
@@ -68,7 +72,7 @@ function NewProject() {
   return (
     <Dialog title={t('dialogs.newProject')} onSubmit={() => { if (root) void api.createProject({ name, root: peer ? withPeer(peerKey(peer.id), root) : root }).then((id) => { close(); openProject(id); }); }} footer={<><span className="grow" /><Cancel /><Button kind="main" type="submit" disabled={!root}>{t('dialogs.create')}</Button></>}>
       {far.length > 0 && <Field label={t('remote.whichPc')}><select value={pc} onChange={(e) => { setPc(e.target.value); setRoot(''); }}><option value="">{t('remote.thisPc')}</option>{far.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>}
-      {peer ? <fieldset><legend>{t('dialogs.folder')}</legend><PeerFolders key={peer.id} peer={peer} onChange={(dir) => { setRoot(dir); if (!named) setName(basename(dir)); }} /></fieldset> : <Field label={t('dialogs.folder')}><span className="pick"><input readOnly value={root} placeholder={t('dialogs.noFolder')} /><Button icon="folder" onClick={() => void api.pickFolder('C:\\Projects').then((d) => { if (d) { setRoot(d); if (!name) setName(basename(d)); } })}>{t('dialogs.pickFolder')}</Button></span></Field>}
+      {peer ? <fieldset><legend>{t('dialogs.folder')}</legend><PeerFolders key={peer.id} peer={peer} onChange={(dir) => { setRoot(dir); if (!named) setName(basename(dir)); }} /></fieldset> : <Field label={t('dialogs.folder')}><span className="pick"><input readOnly value={root} placeholder={t('dialogs.noFolder')} /><Button icon="folder" onClick={() => void api.pickFolder(isWindows() ? 'C:\\Projects' : s.settings.roots[0]).then((d) => { if (d) { setRoot(d); if (!name) setName(basename(d)); } })}>{t('dialogs.pickFolder')}</Button></span></Field>}
       <Field label={t('dialogs.name')}><input value={name} onChange={(e) => { setName(e.target.value); setNamed(!!e.target.value); }} /></Field>
       <p className="soft">{t('dialogs.projectsAppear')}</p>
     </Dialog>
@@ -206,30 +210,35 @@ function ContactDialog({ projectId, id }: { projectId: string; id?: string }) {
   return <Dialog title={t(x ? 'dialogs.contactEdit' : 'dialogs.contactNew')} onSubmit={() => { if (c.name.trim()) { api.saveContact(c); close(); } }} footer={<><span className="grow" /><Cancel /><Button kind="main" type="submit" disabled={!c.name.trim()}>{t('common.save')}</Button></>}>{f('name', t('dialogs.name'), { 'data-focus': true })}<div className="pair">{f('role', t('dialogs.role'))}{f('company', t('dialogs.company'))}</div><div className="pair">{f('email', t('dialogs.email'), { type: 'email' })}{f('phone', t('dialogs.phone'), { type: 'tel' })}</div><Field label={t('dialogs.note')}><textarea rows={3} value={c.note} onChange={(e) => setC({ ...c, note: e.target.value })} /></Field></Dialog>;
 }
 
-/** Tasten wie für keys(), dazu, was sie tun */
-const KEYS: [Key, [string[], Key][]][] = [
-  ['dialogs.keysJump', [[['ctrl', 'space'], 'dialogs.keyPalette'], [['ctrl', 'shift', 'space'], 'dialogs.keyNext'], [['ctrl', 'shift', 'H'], 'dialogs.keyHome'], [['F6'], 'dialogs.keyRegions']]],
-  ['dialogs.keysTabs', [[['ctrl', 'Tab'], 'dialogs.keyNextTab'], [['ctrl', 'oneToNine'], 'dialogs.keyTabNumber'], [['ctrl', 'shift', 'W'], 'dialogs.keyCloseTab'], [['ctrl', 'shift', 'T'], 'dialogs.keyReopenTab'], [['ctrl', 'shift', 'E'], 'dialogs.keySplitTab'], [['ctrl', 'shift', 'B'], 'dialogs.keySidebar']]],
-  ['dialogs.keysWork', [[['ctrl', 'shift', 'N'], 'dialogs.keyNewAgent'], [['ctrl', 'shift', 'F'], 'dialogs.keyFind'], [['ctrl', 'Plus,', 'ctrl', 'Minus'], 'dialogs.keyFont']]],
-  ['dialogs.keysTerminal', [[['ctrl', 'V'], 'dialogs.keyPaste'], [['ctrl', 'C'], 'dialogs.keyCopy'], [['shift', 'Enter'], 'dialogs.keyNewLine']]],
-  ['dialogs.keysRecording', [[['ctrl', 'Alt', 'V'], 'dialogs.keyRegion'], [['ctrl', 'Alt', 'S'], 'dialogs.keyScreenshot'], [['ctrl', 'Alt', 'A'], 'dialogs.keyImportant']]],
+/** Eine Zeile der Übersicht: Tasten, was sie tun, und welche Tasten der Satz selbst noch nennt */
+type KeyRow = [k: string[][], what: Key, also?: string[]];
+const row = (what: Key, name: Shortcut): KeyRow => [[keysOf(name)], what];
+/** Alles aus src/shared/tasten.ts, dazu die Tasten im Terminal und während einer Aufnahme. Was es auf diesem System nicht gibt, fehlt. */
+const keyTable = (): [Key, KeyRow[]][] => [
+  ['dialogs.keysJump', [row('dialogs.keyPalette', 'jump'), row('dialogs.keyNext', 'next'), row('dialogs.keyHome', 'home'), row('dialogs.keyRegions', 'pane')]],
+  ['dialogs.keysTabs', [[[keysOf('nextTab')], 'dialogs.keyNextTab', ['shift']], row('dialogs.keyTabNumber', 'tab'), row('dialogs.keyCloseTab', 'closeTab'), row('dialogs.keyReopenTab', 'reopen'), row('dialogs.keySplitTab', 'split'), row('dialogs.keySidebar', 'sidebar')]],
+  ['dialogs.keysWork', [row('dialogs.keyNewAgent', 'new'), row('dialogs.keyFind', 'find'), [[keysOf('bigger'), keysOf('smaller')], 'dialogs.keyFont', keysOf('normal')], row('dialogs.keySettings', 'settings')]],
+  // Am Mac bricht Strg C immer ab, darum steht es dort für sich
+  ['dialogs.keysTerminal', [[[[modKey(), 'V']], 'dialogs.keyPaste'], [[[modKey(), 'C']], 'dialogs.keyCopy'], ...(isMac() ? [[[['ctrl', 'C']], 'dialogs.keyInterrupt'] as KeyRow] : []), [[['shift', 'Enter']], 'dialogs.keyNewLine']]],
+  ...(canRecord() ? [['dialogs.keysRecording', [[[RECORD_KEYS.region], 'dialogs.keyRegion'], [[RECORD_KEYS.screenshot], 'dialogs.keyScreenshot'], [[RECORD_KEYS.important], 'dialogs.keyImportant']]] as [Key, KeyRow[]]] : []),
 ];
 function Keys() {
-  return <Dialog wide="extra" title={t('dialogs.keys')} onSubmit={close} footer={<><span className="grow" /><Button kind="main" type="submit">{t('common.close')}</Button></>}><div className="keys-cols">{KEYS.map(([title, list]) => <section key={title} className="keys"><h3>{t(title)}</h3><dl>{list.map(([k, what]) => <div key={what}><dt><kbd>{keys(...k)}</kbd></dt><dd>{t(what)}</dd></div>)}</dl></section>)}</div></Dialog>;
+  return <Dialog wide="extra" title={t('dialogs.keys')} onSubmit={close} footer={<><span className="grow" /><Button kind="main" type="submit">{t('common.close')}</Button></>}><div className="keys-cols">{keyTable().map(([title, list]) => <section key={title} className="keys"><h3>{t(title)}</h3><dl>{list.filter(([k]) => k[0].length).map(([k, what, also]) => <div key={what}><dt><Kbd k={k} /></dt><dd>{also && isMac() ? <T k={what} p={{ keys: <KeyText k={also} /> }} /> : t(what, also ? { keys: keys(...also) } : {})}</dd></div>)}</dl></section>)}</div></Dialog>;
 }
 
 function SettingsDialog() {
   const { state: s } = useStore(), [v, setV] = useState<Settings>(s.settings);
   const hidden = s.projects.filter((p) => p.hidden), up = (p: Partial<Settings>) => setV({ ...v, ...p });
   return (
-    <Dialog wide title={t('common.settings')} onSubmit={() => { api.saveSettings({ claudePath: v.claudePath, claudeArgs: v.claudeArgs, parkAfterMinutes: v.parkAfterMinutes, roots: v.roots, theme: v.theme, fontSize: v.fontSize, notify: v.notify, autostart: v.autostart, language: v.language }); close(); }} footer={<><span className="grow" /><Cancel /><Button kind="main" type="submit">{t('common.save')}</Button></>}>
+    <Dialog wide title={t('common.settings')} onSubmit={() => { api.saveSettings({ claudePath: v.claudePath, claudeArgs: v.claudeArgs, parkAfterMinutes: v.parkAfterMinutes, roots: v.roots, theme: v.theme, fontSize: v.fontSize, notify: v.notify, autostart: v.autostart, language: v.language, ...(canRecord() ? { recorder: { ...s.settings.recorder, neu: v.recorder.neu } } : {}) }); close(); }} footer={<><span className="grow" /><Cancel /><Button kind="main" type="submit">{t('common.save')}</Button></>}>
       <Field label={t('dialogs.parkAfter')} hint={t('dialogs.parkAfterHint')}><select value={v.parkAfterMinutes} onChange={(e) => up({ parkAfterMinutes: Number(e.target.value) })}>{[10, 30].map((n) => <option key={n} value={n}>{t('dialogs.parkAfterMinutes', { n })}</option>)}{[2, 8].map((n) => <option key={n} value={n * 60}>{t('dialogs.parkAfterHours', { n })}</option>)}<option value={0}>{t('dialogs.parkNever')}</option></select></Field>
       <Field label={t('dialogs.notify')} hint={t('dialogs.notifyHint')}><select value={v.notify} onChange={(e) => up({ notify: e.target.value as Settings['notify'] })}><option value="aus">{t('dialogs.notifyOff')}</option><option value="symbol">{t('dialogs.notifyIcon')}</option><option value="meldung">{t('dialogs.notifyWindows')}</option></select></Field>
       <label className="check"><input type="checkbox" checked={v.autostart} onChange={(e) => up({ autostart: e.target.checked })} />{t('dialogs.autostart')}</label>
+      {canRecord() && <Field label={t('dialogs.recorder')} hint={[t('dialogs.recorderHint'), s.recorder.recording && t('dialogs.recorderLater')].filter(Boolean).join(' ')}><select value={v.recorder.neu ? 'neu' : ''} onChange={(e) => up({ recorder: { ...v.recorder, neu: !!e.target.value } })}><option value="">{t('dialogs.recorderOld')}</option><option value="neu">{t('dialogs.recorderNew')}</option></select></Field>}
       <Field label={t('dialogs.claudeArgs')} hint={t('dialogs.claudeArgsHint')}><input value={v.claudeArgs} onChange={(e) => up({ claudeArgs: e.target.value })} spellCheck={false} /></Field>
       <div className="pair" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}><Field label={t('dialogs.theme')}><select value={v.theme} onChange={(e) => up({ theme: e.target.value as Settings['theme'] })}><option value="auto">{t('dialogs.themeAuto')}</option><option value="tag">{t('dialogs.themeDay')}</option><option value="nacht">{t('dialogs.themeNight')}</option></select></Field><Field label={t('dialogs.language')}><select value={v.language} onChange={(e) => up({ language: e.target.value as Settings['language'] })}><option value="auto">{t('dialogs.languageAuto')}</option>{LANGS.map((l) => <option key={l.id} value={l.id} lang={l.id}>{l.name}</option>)}</select></Field><Field label={t('dialogs.fontSize')}><input type="number" min={9} max={24} value={v.fontSize} onChange={(e) => up({ fontSize: Number(e.target.value) || 14 })} /></Field></div>
       <Field label={t('dialogs.claudePath')}><input value={v.claudePath} onChange={(e) => up({ claudePath: e.target.value })} spellCheck={false} /></Field>
-      <fieldset className="folders"><legend>{t('dialogs.roots')}</legend>{v.roots.map((r) => <p key={r} className="path">{r}<IconButton n="close" label={t('dialogs.removeFolder', { dir: r })} onClick={() => up({ roots: v.roots.filter((x) => x !== r) })} /></p>)}<Button icon="plus" onClick={() => void api.pickFolder('C:\\').then((d) => { if (d) up({ roots: [...v.roots, d] }); })}>{t('dialogs.addFolder')}</Button></fieldset>
+      <fieldset className="folders"><legend>{t('dialogs.roots')}</legend>{v.roots.map((r) => <p key={r} className="path">{r}<IconButton n="close" label={t('dialogs.removeFolder', { dir: r })} onClick={() => up({ roots: v.roots.filter((x) => x !== r) })} /></p>)}<Button icon="plus" onClick={() => void api.pickFolder(isWindows() ? 'C:\\' : undefined).then((d) => { if (d) up({ roots: [...v.roots, d] }); })}>{t('dialogs.addFolder')}</Button></fieldset>
       {hidden.length > 0 && <fieldset className="folders"><legend>{t('dialogs.hiddenProjects')}</legend>{hidden.map((p) => <p key={p.id}><Token p={p} size={20} /> {p.name}<PeerName p={p} sr /> <Button kind="quiet" onClick={() => api.updateProject(p.id, { hidden: false })}>{t('dialogs.unhide')}</Button></p>)}</fieldset>}
       <p className="soft"><T k="dialogs.dataDir" p={{ dir: <button type="button" className="path" onClick={() => api.revealPath(s.settings.dataDir)}>{s.settings.dataDir}</button> }} /></p>
     </Dialog>

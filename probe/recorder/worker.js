@@ -1,0 +1,7 @@
+const path = require('path'), { Gdi } = require('./gdi.js');
+onmessage = async ({ data: { r: [x, y, w, h], fps, secs } }) => {
+  const q = new Gdi(w, h), T = 1000 / fps, gaps = [], griff = []; let n = 0, bytes = 0, err = '', last = 0, next = performance.now();
+  const e = new VideoEncoder({ error: (m) => { err = m.message; }, output: (k) => { n++; bytes += k.byteLength; } }); e.configure({ codec: 'avc1.640033', width: w, height: h, framerate: fps, hardwareAcceleration: 'prefer-hardware', bitrateMode: 'quantizer', latencyMode: 'realtime', avc: { format: 'avc' } });
+  const end = performance.now() + secs * 1000; for (let i = 0; performance.now() < end; i++) { const d = next - performance.now(); if (d > 0) await new Promise((ok) => setTimeout(ok, d)); const a = performance.now(), b = q.grab(x, y), t = performance.now(); griff.push(t - a); if (last) gaps.push(t - last); last = t; const f = new VideoFrame(b, { format: 'BGRX', codedWidth: w, codedHeight: h, timestamp: Math.round(t * 1000), colorSpace: { primaries: 'bt709', transfer: 'iec61966-2-1', matrix: 'rgb', fullRange: true } }); e.encode(f, { keyFrame: i % (fps * 2) === 0, avc: { quantizer: 24 } }); f.close(); next = Math.max(next + T, performance.now()); }
+  await e.flush(); q.close(); gaps.sort((a, b) => a - b); griff.sort((a, b) => a - b); postMessage(`${n} Bilder in ${secs} s, Abstand Mitte ${gaps[gaps.length >> 1].toFixed(1)}, längster ${gaps.at(-1).toFixed(1)} ms, Griff ${griff[griff.length >> 1].toFixed(1)} ms, ${(bytes / 1024).toFixed(0)} kB ${err}`);
+};

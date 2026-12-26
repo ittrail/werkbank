@@ -59,7 +59,12 @@ export interface Secure { socket: TLSSocket; peerId: string; peerCert: string }
 
 /* ---------------------------------------------------------------- Was die eigene Werkbank anderen anbietet (host.ts) */
 
-export interface TermSink { data(d: string): void; size(cols: number, rows: number): void; end(code: number): void; /** Beim Anhängen: Ab hier ist es kein Verlauf mehr. Ohne diesen Ruf ist es alles, was dabei gleich kommt. */ live?(): void }
+export interface TermSink { data(d: string): void; size(cols: number, rows: number): void; end(code: number): void; /** Beim Anhängen: Ab hier ist es kein Verlauf mehr. Ohne diesen Ruf ist es alles, was dabei gleich kommt. */ live?(): void; /** Marke der Frage, die mit allem Bisherigen zu sehen ist, '' = keine; siehe src/kern/fragen.ts */ asks?(mark: string): void }
+
+/** Diese Eingabe gälte einer Frage, die ihr Absender nicht sieht. Geschrieben ist nichts */
+export class NotShown extends Error { constructor() { super('andere Frage'); } }
+/** q = Marke der Frage, die dort zuletzt zu sehen war, '' = keine. once: eine Antwort, die nur dieser Frage gilt; anderes darf auch hinein, wenn gerade nichts gefragt wird */
+export interface Seen { q: string; once: boolean }
 
 /** Der Hauptprozess aus Sicht der Gegenstellen. Prüft nichts: Das ist Aufgabe von share.ts und host.ts, bevor hier etwas ankommt. */
 export interface HostApi {
@@ -67,7 +72,7 @@ export interface HostApi {
   state(): State;
   /** Meldet jede Änderung am Stand */
   onState(fn: () => void): () => void;
-  /** Ruft eine Methode der Api mit lokalen Kennungen auf. viewer unterscheidet die Gegenstellen, etwa bei Terminalgrößen. */
+  /** Ruft eine Methode der Api mit lokalen Kennungen auf. viewer unterscheidet die Gegenstellen, etwa bei Terminalgrößen. Bei write kann als Drittes Seen dabei sein; NotShown heißt dann, dass nichts geschrieben ist. */
   call(viewer: string, method: string, args: unknown[]): Promise<unknown>;
   /** Hängt sich an ein Terminal: erst der bisherige Inhalt, dann alles Neue. Liefert die Funktion zum Abhängen. */
   attach(viewer: string, ptyId: string, sink: TermSink): () => void;

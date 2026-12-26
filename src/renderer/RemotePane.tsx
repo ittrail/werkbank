@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type R
 import { DEFAULT_PROXY } from '../remote/types';
 import { peerKey } from '../shared/peer';
 import type { Pairing, PeerInfo, Project, ShareRule } from '../shared/types';
+import { showsLimits } from '../shared/verbrauch';
 import { locale, t, tx, type Key, type Msg } from '../shared/i18n';
 import { arrowNav, Button, Dialog, IconButton, Token } from './bits';
 import { Icon } from './icons';
@@ -117,6 +118,9 @@ export function ShareEditor({ value: v, onChange, none, title }: { value: ShareR
         <Choice name={id + 'l'} on={v.level === 'lesen'} set={() => set({ level: 'lesen' })} title={t('remote.levelView')} hint={t('remote.levelViewHint')} />
         <Choice name={id + 'l'} on={v.level === 'arbeiten'} set={work} title={t('remote.levelWork')} hint={t('remote.levelWorkHint')} />
         <div ref={warn} role="status">{v.level === 'arbeiten' && <div className="warn"><p>{t('remote.workWarn')}</p><p>{t('remote.workLost')}</p></div>}</div>
+      </fieldset>}
+      {v.projects !== 'keine' && <fieldset><legend>{t('remote.limitsTitle')}</legend>
+        <label className="choice"><input type="checkbox" checked={showsLimits(v)} onChange={(e) => set({ limits: e.target.checked })} /><span><strong>{t('remote.limits')}</strong><small>{t('remote.limitsHint')}</small></span></label>
       </fieldset>}
     </div>
   );
@@ -319,7 +323,7 @@ function Peer({ p, fresh }: { p: PeerInfo; fresh: boolean }) {
       {gone ? <div className="peer-gone"><p>{t('remote.removedText', { name: p.name })}</p><Button onClick={() => api.remoteRemove(p.id)}>{t('remote.dismiss')}</Button></div> : <>
         <div className={`sides ${app ? 'solo' : ''}`}>
           <div><Wall title={t('remote.wallMine', { name: p.name })} list={shown(s.projects, rule)} future={rule.projects === 'alle'}>{t(rule.projects === 'keine' ? 'remote.wallNone' : 'remote.wallPick')}</Wall>
-            {!draft && <div className="side-foot"><p><strong>{mineSum}</strong>{rule.projects !== 'keine' && <span>{t(rule.level === 'arbeiten' ? 'remote.theyWork' : 'remote.theyView')}</span>}</p>{app && <p className="soft">{t('remote.appOnly')}</p>}<Button icon="pen" onClick={() => setDraft(p.share)}>{t('remote.change')}</Button></div>}</div>
+            {!draft && <div className="side-foot"><p><strong>{mineSum}</strong>{rule.projects !== 'keine' && <span>{t(rule.level === 'arbeiten' ? 'remote.theyWork' : 'remote.theyView')}{showsLimits(rule) && ` ${t('remote.theySeeLimits')}`}</span>}</p>{app && <p className="soft">{t('remote.appOnly')}</p>}<Button icon="pen" onClick={() => setDraft(p.share)}>{t('remote.change')}</Button></div>}</div>
           {!app && <div><Wall dim={!on} title={t('remote.wallTheirs', { name: p.name })} list={theirs}>{p.granted ? t('remote.wallGone', { name: p.name }) : t('remote.wallUnknown')}</Wall>
             {!draft && <div className="side-foot">{p.granted && p.granted.projects !== 'keine' && <p><strong>{p.granted.projects === 'alle' ? t('remote.sumAll', { n: theirs.length }) : t('remote.sumSome', { n: theirs.length })}</strong><span>{t(p.granted.level === 'arbeiten' ? 'remote.youWork' : 'remote.youView')}</span></p>}<Colors p={p} /></div>}</div>}
         </div>

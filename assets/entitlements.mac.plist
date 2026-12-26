@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Rechte der App und ihrer Helfer bei gehärteter Laufzeit (scripts/paket-mac.sh). Nur, was gebraucht wird:
+     Ohne allow-unsigned-executable-memory und disable-library-validation läuft Electron, denn V8 nimmt für den JIT MAP_JIT,
+     und alles im Paket ist mit demselben Zertifikat signiert. -->
+<plist version="1.0">
+<dict>
+  <!-- JavaScript wird zur Laufzeit übersetzt (V8), ohne das stürzt die App beim Start ab -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <!-- Programme im Terminal gelten für macOS als die App: Spracheingabe von Claude Code -->
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+  <!-- und Skripte, die andere Apps steuern (osascript) -->
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
+</dict>
+</plist>

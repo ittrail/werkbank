@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { t } from '../shared/i18n';
 import type { History, Project, Session } from '../shared/types';
 import { Button, Empty, IconButton, Token } from './bits';
 import { Icon } from './icons';
-import { api, setUi, showDialog, showMenu, state, useStore } from './store';
+import { api, setUi, showDialog, showMenu, state, useStore, type Spot } from './store';
 import { getTerm, mount, termOf, type LiveTerm } from './terminals';
-import { assetFor, focusPane, giveTo, openProject, park, startAgent, wake } from './dock-api';
+import { assetFor, clearSpot, focusPane, giveTo, openProject, park, startAgent, wake } from './dock-api';
 import { sessionMenu } from './menus';
 import { Markdown } from './Markdown';
-import { FindBar, useTermFinder, useTextFinder } from './FindBar';
+import { FindBar, markIn, useTermFinder, useTextFinder } from './FindBar';
+import { LimitNote } from './PlanPane';
 import { contactText, dateTime, gb, quote, statusText } from './format';
 import { LinkMark, PeerName } from './RemotePane';
 import { rightsOf, whyNot, type Rights } from './rights';
@@ -38,7 +40,9 @@ export function SessionPane({ params, api: panel }: IDockviewPanelProps<{ sessio
   const p = useProject(projectId), r = rightsOf(params.sessionId);
   // Ohne Leitung nennt der Stand kein Terminal, und das bisherige bleibt stehen. Steht sie, gilt er: Von einem Terminal im Hintergrund, das drüben zu Ende ging, kommt sonst nichts
   const alive = !!lt && !lt.exited && (!!ptyId || !x || !r.online);
-  const showTerm = !!lt && (failed || alive) && (lt.hasContent || (x?.live && x.live.status !== 'starting'));
+  // Wer über die Suche an eine frühere Stelle gesprungen ist, liest dort, auch wenn die Sitzung ein Terminal hat
+  const spot = ui.spots[params.sessionId];
+  const showTerm = !spot && !!lt && (failed || alive) && (lt.hasContent || (x?.live && x.live.status !== 'starting'));
   return (
     <div className="pane session-pane">
       <div className="pane-head">
@@ -51,8 +55,9 @@ export function SessionPane({ params, api: panel }: IDockviewPanelProps<{ sessio
         {x && <IconButton n="dots" label={t('session.more')} onClick={(e) => showMenu(e, sessionMenu(x))} />}
       </div>
       {showTerm ? <><TermView lt={lt!} active={panel} projectId={projectId} r={r} />{!r.work && <Closed r={r} />}</>
-        : x ? <Reader s={x} panel={panel.id} r={r} waking={r.work && (alive || !!ui.starting[x.id])} />
+        : x ? <Reader s={x} panel={panel.id} r={r} spot={spot} term={alive} waking={!spot && r.work && (alive || !!ui.starting[x.id])} />
           : r.online ? <div className="note">{r.far ? t('session.goneThere', { name: r.pc }) : t('session.gone')}</div> : <Empty title={t('remote.farAwayTitle', { name: r.pc })}>{t('session.farGone')}</Empty>}
+      {x && !spot && <LimitNote s={x} />}
       {failed && r.work && <div className="term-end"><span>{t('session.endedEarly')}</span><Button onClick={() => { if (x) { last.current = undefined; void wake(x.id); } }}>{t('session.retry')}</Button></div>}
     </div>
   );
@@ -110,58 +115,105 @@ export async function dropFiles(e: React.DragEvent, projectId: string): Promise<
 }
 
 /** Lesesicht einer geparkten Sitzung: sofort da, ohne Prozess. Erst eine Nachricht weckt Claude auf. */
-function Reader({ s, waking, panel, r }: { s: Session; waking: boolean; panel: string; r: Rights }) {
+function Reader({ s, waking, panel, r, spot, term }: { s: Session; waking: boolean; panel: string; r: Rights; /** Die frühere Stelle, an die jemand gesprungen ist */ spot?: Spot; /** Dahinter läuft ein Terminal */ term?: boolean }) {
   const { ui } = useStore();
   const pending = waking ? ui.pending[s.id] : '';
   const [h, setH] = useState<History | null>(null);
   const [loading, setLoading] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
+  const stick = useRef(true), now = useRef<History | null>(null), busy = useRef(false);
+  now.current = h;
   const finder = useTextFinder(box);
   const extern = s.live?.where === 'extern';
-  useEffect(() => { setH(null); stick.current = true; }, [s.id]);
+  const [hop, setHop] = useState({ back: false, on: false });
+  const [gone, setGone] = useState(false), shownSpot = useRef<Spot | undefined>(undefined);
+  useEffect(() => { setH(null); setGone(false); shownSpot.current = undefined; stick.current = !spot; }, [s.id, spot]);
   // Ist der andere PC weg, bleibt stehen, was schon geladen ist; kommt er zurück, geht es von selbst weiter
   useEffect(() => {
     if (!r.online) return;
     // Gleich nach einem Neustart kennt der andere PC seine Sitzungen noch nicht wieder: ein paar Mal nachfragen
     let left = r.far ? 5 : 0, later: ReturnType<typeof setTimeout> | undefined, on = true;
-    const load = (): void => void api.history(s.id).then((x) => { if (!on) return; setH((o) => (x.turns.length || !o ? x : o)); if (!x.turns.length && left-- > 0) later = setTimeout(load, 1000); });
+    const load = (): void => void api.history(s.id, spot?.before).then((x) => { if (!on) return; setH((o) => (x.turns.length || !o ? x : o)); if (!x.turns.length && left-- > 0) later = setTimeout(load, 1000); });
     load(); return () => { on = false; clearTimeout(later); };
-  }, [s.id, r.online]);
+  }, [s.id, r.online, spot]);
   // Läuft die Sitzung woanders weiter, zieht die Lesesicht nach
-  useEffect(() => { if (!extern || !h || !r.online) return; const later = setTimeout(() => void api.history(s.id).then((r) => setH((o) => (o && r.turns.length && r.turns.at(-1)!.at !== o.turns.at(-1)?.at ? r : o))), 800); return () => clearTimeout(later); }, [s.lastActivity, s.live?.status]);
+  useEffect(() => { if (!extern || !h || !r.online || spot) return; const later = setTimeout(() => void api.history(s.id).then((r) => setH((o) => (o && r.turns.length && r.turns.at(-1)!.at !== o.turns.at(-1)?.at ? joined(o, r) : o))), 800); return () => clearTimeout(later); }, [s.lastActivity, s.live?.status]);
   useLayoutEffect(() => { if (h && stick.current && box.current) box.current.scrollTop = box.current.scrollHeight; }, [h, pending]);
-  const older = async () => {
-    if (!h?.before || loading || !r.online) return;
-    setLoading(true); stick.current = false;
-    const el = box.current!, from = el.scrollHeight - el.scrollTop, more = await api.history(s.id, h.before);
-    setH({ turns: [...more.turns, ...h.turns], before: more.before }); setLoading(false);
-    requestAnimationFrame(() => { el.scrollTop = el.scrollHeight - from; });
+  // Die gesuchte Antwort steht oben, oder bei einer langen das erste gesuchte Wort auf halber Höhe
+  useLayoutEffect(() => {
+    const b = box.current, i = spot && h ? h.turns.findIndex((x) => x.role === 'claude' && x.at === spot.at) : -1;
+    if (!b || !spot || !h || shownSpot.current === spot) return;
+    shownSpot.current = spot; setGone(i < 0);
+    const e = b.querySelectorAll<HTMLElement>('.turn')[i]; if (!e) return;
+    const hit = markIn(e, spot.q)?.getBoundingClientRect().top ?? 0, top = b.getBoundingClientRect().top;
+    b.scrollTop += Math.max(e.getBoundingClientRect().top - top - 14, hit - top - b.clientHeight / 2);
+    return () => { CSS.highlights.delete('fund'); };
+  }, [h, spot]);
+  /** Holt Früheres dazu, ohne dass sich verschiebt, was man gerade liest. false = es kam nichts */
+  const older = async (): Promise<boolean> => {
+    const before = now.current?.before;
+    if (!before || busy.current || !r.online) return false;
+    busy.current = true; setLoading(true);
+    try {
+      const more = await api.history(s.id, before), el = box.current;
+      if (!el || now.current?.before !== before) return false; // inzwischen steht hier etwas anderes
+      const from = el.scrollHeight - el.scrollTop; stick.current = false;
+      flushSync(() => setH((o) => o && { turns: [...more.turns, ...o.turns], before: more.before }));
+      el.scrollTop = el.scrollHeight - from;
+      return true;
+    } finally { busy.current = false; setLoading(false); }
+  };
+  /** Deine Nachrichten mit ihrem Abstand zu der Stelle oben im Feld, an die ein Sprung sie stellt. Liegt das Suchfeld darüber, beginnt sie darunter. */
+  const mine = (): { e: Element; y: number }[] => {
+    const b = box.current!, line = b.getBoundingClientRect().top + 14 + (parseFloat(getComputedStyle(b).scrollPaddingTop) || 0);
+    return [...b.querySelectorAll('.turn.you')].map((e) => ({ e, y: e.getBoundingClientRect().top - line }));
+  };
+  /** Wer weiter oben liest, bleibt dort, auch wenn unten etwas dazukommt */
+  const look = (): void => {
+    const b = box.current; if (!b) return;
+    const left = b.scrollHeight - b.scrollTop - b.clientHeight, back = (!!now.current?.before && r.online) || mine().some((x) => x.y < -2), on = left > 4;
+    stick.current = left < 40; setHop((o) => (o.back === back && o.on === on ? o : { back, on }));
+  };
+  useLayoutEffect(look, [h, pending, r.online]);
+  /** Von einer deiner Nachrichten zur nächsten. Davor wird nachgeladen, bis eine kommt; hinter der letzten geht es ans Ende. */
+  const jump = async (back: boolean): Promise<void> => {
+    const b = box.current!; let to = back ? mine().findLast((x) => x.y < -2) : mine().find((x) => x.y > 2);
+    while (back && !to && await older()) to = mine().findLast((x) => x.y < -2);
+    if (box.current === b) b.scrollTop = to ? b.scrollTop + to.y : back ? 0 : b.scrollHeight;
   };
   return (
     <div className="reader">
       <FindBar id={panel} finder={finder} more={h?.before ? older : undefined} />
-      <div className="reader-scroll" ref={box} tabIndex={0} aria-label={t('session.history')}>
+      <div className="reader-scroll" ref={box} onScroll={look} tabIndex={0} aria-label={t('session.history')}>
         <div className="reader-col">
           {!!h?.before && r.online && <div className="older"><Button kind="quiet" onClick={() => void older()} disabled={loading}>{t(loading ? 'session.olderLoading' : 'session.older')}</Button></div>}
           {h && !h.turns.length && <p className="note">{t('session.historyEmpty')}</p>}
           {!h && <p className="note">{r.online ? t('session.historyLoading') : t('session.farHistory', { name: r.pc })}</p>}
           {h?.turns.map((v, i) => v.role === 'du'
-            ? <section key={i} className="turn you"><time>{dateTime(v.at)}</time><p>{v.text.length > 4000 ? v.text.slice(0, 4000) + ' …' : v.text}</p>{v.images && <small>{t('session.images', { n: v.images })}</small>}</section>
-            : <section key={i} className="turn claude">{v.tools ? <small className="tools">{t('session.steps', { n: v.tools })}</small> : null}<Markdown text={v.text} projectId={s.projectId} /></section>)}
+            ? <section key={i} className="turn you">{v.at > 0 && <time>{dateTime(v.at)}</time>}<p>{v.text.length > 4000 ? v.text.slice(0, 4000) + ' …' : v.text}</p>{v.images && <small>{t('session.images', { n: v.images })}</small>}</section>
+            : <section key={i} className="turn claude"><small className="when">{[v.at > 0 && dateTime(v.at), v.tools && t('session.steps', { n: v.tools })].filter(Boolean).join(', ')}</small><Markdown text={v.text} projectId={s.projectId} /></section>)}
           {pending && <section className="turn you"><time>{t('time.now')}</time><p>{pending}</p></section>}
         </div>
       </div>
-      {r.work ? <Composer s={s} waking={waking} box={box} /> : <Closed r={r} />}
+      {(hop.back || hop.on) && <div className="hops"><div role="group" aria-label={t('session.prompts')}>
+        <IconButton n="up" label={t('session.promptBack')} onClick={() => void jump(true)} disabled={!hop.back || loading} /><IconButton n="down" label={t('session.promptOn')} onClick={() => void jump(false)} disabled={!hop.on} /></div></div>}
+      {spot ? <div className="composer"><div className="spot-row" role="status"><span>{t(gone ? 'session.spotGone' : 'session.spot')}</span><Button kind="main" icon="bottom" onClick={() => { clearSpot(s.id); requestAnimationFrame(() => focusPane()); }}>{t(term ? 'session.spotTerm' : 'session.spotEnd')}</Button></div></div>
+        : r.work ? <Composer s={s} waking={waking} box={box} /> : <Closed r={r} />}
     </div>
   );
 }
 
+/** Hängt das frisch gelesene Ende an, was schon nachgeladen ist. Ohne gemeinsame Stelle gilt nur das Neue, sonst fehlte dazwischen etwas. */
+function joined(old: History, end: History): History {
+  const i = old.turns.findIndex((x) => x.at === end.turns[0].at && x.role === end.turns[0].role && x.text === end.turns[0].text);
+  return i > 0 ? { turns: [...old.turns.slice(0, i), ...end.turns], before: old.before } : end;
+}
+
 /** Dauert der Start länger, sagt Werkbank das, statt nur zu drehen. */
-function Patience() {
+function Patience({ far }: { /** Name des anderen PCs, auf dem sie startet */ far: string }) {
   const [s, setS] = useState(0);
   useEffect(() => { const from = Date.now(), i = setInterval(() => setS(Math.round((Date.now() - from) / 1000)), 1000); return () => clearInterval(i); }, []);
-  return s < 8 ? null : <small className="soft" aria-live="off">{t('session.startingSlow', { n: s })}</small>;
+  return s < 8 ? null : <small className="soft" aria-live="off">{far ? t('session.startingSlowFar', { n: s, name: far }) : t('session.startingSlow', { n: s })}</small>;
 }
 
 function Composer({ s, waking, box }: { s: Session; waking: boolean; box: React.RefObject<HTMLDivElement | null> }) {
@@ -174,7 +226,7 @@ function Composer({ s, waking, box }: { s: Session; waking: boolean; box: React.
   return (
     <div className="composer">
       {extern && <div className="extern"><Icon n="external" /><span><strong>{t(busy ? 'session.externBusy' : 'session.extern')}</strong> {busy ? t('session.externBusyHint') : s.live?.memMB ? t('session.externHintMem', { mem: gb(s.live.memMB) }) : t('session.externHint')}</span>{!busy && <Button onClick={() => showDialog({ kind: 'takeOver', sessionId: s.id, prompt: text || undefined })}>{t('session.bringHere')}</Button>}</div>}
-      {waking ? <div className="waking" role="status"><span className="spin" aria-hidden="true"><i>◐</i><i>◑</i></span><span>{t('session.starting')}<Patience /></span></div> : !extern && <>
+      {waking ? <div className="waking" role="status"><span className="spin" aria-hidden="true"><i>◐</i><i>◑</i></span><span>{t('session.starting')}<Patience far={rightsOf(s.id).pc} /></span></div> : !extern && <>
         <textarea ref={area} rows={1} value={text} placeholder={t('session.placeholder')} aria-label={t('session.message', { title: s.title })} onChange={(e) => setUi({ drafts: { ...ui.drafts, [s.id]: e.target.value } })}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
           onPaste={(e) => { if (![...e.clipboardData.types].includes('text/plain')) { e.preventDefault(); void api.pasteImage(s.projectId).then((f) => { if (f) setUi({ drafts: { ...ui.drafts, [s.id]: `${text}${text ? ' ' : ''}${quote(f)} ` } }); }); } }}

@@ -29,6 +29,9 @@ In `src/remote` steht das Neue in `share.ts` (wer was sehen darf), `parting.ts` 
 |---|---|---|
 | `src/kern/kern.ts` | `createKern(u: Umgebung): Kern` – Zustand, `push`, Sitzungen, Parken, Regelmäßiges, Handler, `HostApi`, Hub | `main.ts` |
 | `src/kern/{model,pty,store,meetings,history,indexer,files}.ts` | wie bisher, ohne Electron | `src/main` |
+| `src/kern/{zaehler,limits,verbrauch}.ts` | Tokens zählen (eigener Thread), Limits aus der Statuszeile, Fragen danach beantworten; siehe `VERBRAUCH.md` | neu |
+| `src/kern/{antworten,suche}.ts` | in Claudes Antworten suchen: der Thread mit dem Index und wer ihn fragt; siehe `SUCHE.md`. Der Thread steckt im Bündel von `zaehler.ts` | neu |
+| `src/kern/{planer,limitstopp}.ts` | Zeitpläne und Weitermachen nach dem Limit; woran ein Halt am Limit zu erkennen ist; siehe `ZEITPLAN.md` | neu |
 | `src/kern/terminal-host.ts` | ein Terminal je Prozess; spricht über `process.parentPort` (Electron) oder `process.send` (Node) | `src/main` |
 | `src/kern/node-host.ts` | startet diesen Prozess unter Node, für Programme ohne Electron | neu |
 | `src/kern/system/index.ts` | `system(): System` wählt nach `process.platform` | – |
@@ -36,6 +39,7 @@ In `src/remote` steht das Neue in `share.ts` (wer was sehen darf), `parting.ts` 
 | `src/kern/system/posix.ts` | Linux (`/proc`) und macOS (`ps`, `lsof`) | neu |
 | `src/kern/apps.ts` | laufende Web-Apps und Startskripte | `src/main` |
 | `src/main/main.ts` | nur noch Fenster, Menüs, Tray, Dialoge, Zwischenablage, Benachrichtigungen | |
+| `src/main/schreibtisch.ts` | was am Schreibtisch des jeweiligen Systems hängt: Titelleiste, Menüleiste am Mac, Autostart, Schlüsseldatei und Vorschaubilder unter Linux; ohne Electron prüfbar, siehe `FENSTER.md` | neu |
 | `src/main/{scheme,recorder,preload}.ts` | `wb:`-Protokoll, Recorder, Brücke zur Oberfläche | `files.ts`, – |
 
 Neue Aufrufe der Oberfläche gehören nach `kern.ts`, solange sie kein Fenster brauchen.
@@ -48,10 +52,11 @@ Die Dateien sind der Vertrag, hier steht die Übersicht.
 | Mitglied | Desktop-App | Dienst |
 |---|---|---|
 | `dir`, `version`, `indexer` | `~/Werkbank`, Version, Datei des Hintergrund-Threads | eigener Datenordner |
+| `counter?` | Datei der Threads, die Tokens zählen und in Antworten suchen; fehlt sie, gibt es beides nicht | ebenso |
 | `terminalHost()` | `utilityProcess.fork` | `nodeHost(datei)` aus `src/kern/node-host.ts` |
-| `encrypt`, `decrypt` | `safeStorage`; `''` = geht nicht | Tresor |
+| `encrypt`, `decrypt` | `safeStorage`, unter Linux ohne Schlüsselbund die Datei `schluessel` im Datenordner; `''` = geht nicht | Tresor |
 | `trash(path)` | Papierkorb von Windows | Papierkorb oder Ordner „Papierkorb“ im Datenordner |
-| `thumbs?(ext)` | fehlt: Bilder, PDF, Video und Office | was er wirklich kann. Nur solche Dateien kopiert der Kern für ein Vorschaubild, das eine Gegenstelle haben will |
+| `thumbs?(ext)` | fehlt: Bilder, PDF, Video und Office; unter Linux nur PNG und JPEG | was er wirklich kann. Nur solche Dateien kopiert der Kern für ein Vorschaubild, das eine Gegenstelle haben will |
 | `thumb(source, size)` | `nativeImage`; source ist ein Pfad oder der Inhalt eines Bildes aus dem Chat | JPEG oder PNG, `undefined` = keines |
 | `languages()`, `region()` | aus `app` | aus dem System |
 | `attended()` | Fenster vorne | `false` |

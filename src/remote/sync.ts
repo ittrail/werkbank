@@ -1,12 +1,14 @@
 /** Der Stand reist als Unterschied je Eintrag, wird drüben gesäubert und dort mit dem eigenen zu einem gemischt. Stände sind unveränderlich: Gleiches Objekt heißt gleicher Inhalt. */
-import type { PeerInfo, Project, StartScript, State } from '../shared/types';
+import type { Account, PeerInfo, Project, StartScript, State } from '../shared/types';
 import { assignHues, HUES } from '../shared/projects';
 import { withPeer } from '../shared/peer';
-import { file, fit, flag, id, int, linkUrl, list, num, obj, one, opt, rel, relOrNone, tag, text, time, web, webOrNone, type Shape } from './routes';
+import { join } from '../shared/verbrauch';
+import { file, fit, flag, id, int, linkUrl, list, num, obj, one, opt, rel, relOrNone, tag, text, time, web, webOrNone, WHEN, type Shape } from './routes';
+import { byNext, MAX_PLANS, MAX_PROMPT, MAX_RUNS } from '../shared/plan';
 
-export type Coll = 'projects' | 'sessions' | 'assets' | 'links' | 'sitebin' | 'contacts' | 'apps' | 'scripts' | 'meetings';
+export type Coll = 'projects' | 'sessions' | 'assets' | 'links' | 'sitebin' | 'contacts' | 'apps' | 'scripts' | 'meetings' | 'plans';
 type Entry<C extends Coll> = State[C][number];
-const PATH = text(1000), at = time, who = one('claude', 'du'), secs = num(-1e9, 1e9), project = id('project'), session = opt(id('session'));
+const PATH = text(1000), KIND = text(20, /^(five_hour|seven_day)$/), at = time, who = one('claude', 'du'), secs = num(-1e9, 1e9), project = id('project'), session = opt(id('session'));
 
 /** Was je Eintrag reist. Beide Seiten bauen Einträge danach neu auf: Hier nicht Genanntes verlässt den PC nicht und kommt nicht herein. */
 export const ENTRY: Record<Coll, Shape> = {
@@ -14,7 +16,7 @@ export const ENTRY: Record<Coll, Shape> = {
   sessions: obj({
     id: id('session'), projectId: project, cwd: PATH, title: text(1000), icon: text(8), lastPrompt: text(400), lastActivity: at, createdAt: at, ptyId: opt(id('pty')), keep: flag,
     live: opt(obj({ pid: int(0, 2 ** 32), status: one('idle', 'busy', 'waiting', 'shell', 'starting'), waitingFor: opt(text(300)), where: one('extern', 'hier'), startedAt: at, statusAt: at, memMB: opt(num(0, 1e7)) })),
-    attention: opt(obj({ reason: one('done', 'waiting'), at })),
+    attention: opt(obj({ reason: one('done', 'waiting'), at })), limit: opt(obj({ kind: KIND, resets: at, at, again: opt(at) })),
   }),
   assets: obj({ id: id('asset'), projectId: project, name: file, path: PATH, kind: one('other', 'image', 'pdf', 'markdown', 'html', 'text', 'table', 'office', 'video', 'audio', 'model'), by: who, at, size: num(0, 1e15), sessionId: session }),
   links: obj({ id: id('link'), projectId: project, url: linkUrl, title: text(1000), pinned: flag, manual: flag, by: who, at, sessionId: session }),
@@ -27,15 +29,22 @@ export const ENTRY: Record<Coll, Shape> = {
     videos: list(obj({ id: text(100), file: rel, startS: secs, stopS: secs, width: num(0, 1e5), height: num(0, 1e5) }), 500), shots: list(obj({ id: text(100), file: rel, annotated: relOrNone, t: secs, description: text(10_000) }), 5000),
     attention: list(obj({ start: secs, end: secs }), 2000), transcript: relOrNone, linked: flag,
   }),
+  plans: obj({
+    id: id('plan'), projectId: project, title: text(200), prompt: text(MAX_PROMPT), ...WHEN, date: text(10, /^(\d{4}-\d\d-\d\d)?$/), on: flag, next: at,
+    runs: list(obj({ at, result: one('ausgelassen', 'gestartet', 'verpasst', 'fehlgeschlagen'), sessionId: session, why: opt({ t: 'msg' }) }), MAX_RUNS),
+  }),
 };
+/** Ein Claude-Konto auf der Reise. Wo es benutzt wird, weiß, wer es empfängt */
+export const ACCOUNT = obj({ id: text(64, /^[0-9a-f]{8,64}$/), name: text(100), plan: text(100), limits: list(obj({ kind: KIND, used: num(0, 1000), resets: at, at }), 5) });
+const ACCOUNTS = list(ACCOUNT, 20);
 export const COLLS = Object.keys(ENTRY) as Coll[];
 /** Mehr reist nicht; was vorne steht, ist das Neueste */
-export const LIMIT: Record<Coll, number> = { projects: 3000, sessions: 6000, assets: 20_000, links: 20_000, sitebin: 3000, contacts: 3000, apps: 500, scripts: 1000, meetings: 3000 };
+export const LIMIT: Record<Coll, number> = { projects: 3000, sessions: 6000, assets: 20_000, links: 20_000, sitebin: 3000, contacts: 3000, apps: 500, scripts: 1000, meetings: 3000, plans: MAX_PLANS };
 export const keyOf = (c: Coll, x: object): string => (c === 'scripts' ? `${(x as StartScript).projectId}|${(x as StartScript).dir}` : (x as { id: string }).id);
 
 /** Ein Stand ohne Inhalt: Ausgangspunkt für apply und Füllung für alles, was niemanden sonst angeht. */
 export const blank = (): State => ({
-  projects: [], sessions: [], assets: [], links: [], sitebin: [], contacts: [], apps: [], scripts: [], meetings: [], lostAt: 0, indexing: 1, troubles: [],
+  projects: [], sessions: [], assets: [], links: [], sitebin: [], contacts: [], apps: [], scripts: [], meetings: [], plans: [], accounts: [], lostAt: 0, indexing: 1, answersReady: 1, troubles: [],
   recorder: { running: false, recording: false, starting: false, videoReady: false, projectId: '', error: '', loopbacks: [], mics: [], defaultLoopback: '', defaultMic: '', hotkeysBusy: [], dir: '', t: 0, levelSystem: 0, levelMic: 0, attentionSince: null, inputs: { mouse: 0, keyboard: 0, touch: 0 }, regions: [], shots: [], attention: [] },
   settings: { claudePath: '', claudeArgs: '', parkAfterMinutes: 0, roots: [], theme: 'auto', fontSize: 14, notify: 'aus', autostart: false, language: 'auto', dataDir: '', recorder: { loopback: '', mic: '', format: 'mp3', aec: false, noise: false, inputLog: false, cursor: false, fps: 10 } },
   remote: { enabled: false, deviceName: '', deviceId: '', proxy: '', proxyStatus: 'aus', proxyCode: false, peers: [], pairing: null },
@@ -50,12 +59,12 @@ export interface Part<T> {
   /** Nur wer umzieht: [Eintrag, sein neuer Vorgänger], '' = ganz nach vorne */
   order?: [string, string][];
 }
-export type Delta = { [C in Coll]?: Part<Entry<C>> } & { indexing?: number };
+export type Delta = { [C in Coll]?: Part<Entry<C>> } & { indexing?: number; /** Immer alle */ accounts?: Omit<Account, 'on'>[] };
 
 /** Merkt sich, was die Gegenstelle schon hat. Der erste Aufruf liefert immer den ganzen Stand, danach null, wenn sich nichts geändert hat. */
 export function createDiffer(): (s: State) => Delta | null {
   const had = new Map<Coll, { list: readonly object[]; of: Map<string, { x: object; json: string }> }>();
-  let indexing: number | undefined;
+  let indexing: number | undefined, accounts = '[]';
   return (s) => {
     const out: Record<string, unknown> = {};
     for (const c of COLLS) {
@@ -77,6 +86,8 @@ export function createDiffer(): (s: State) => Delta | null {
       if (set.length || del.length || order.length) out[c] = { set, del, ...(order.length ? { order } : {}) };
     }
     if (s.indexing !== indexing) out.indexing = indexing = s.indexing;
+    const limits = JSON.stringify(s.accounts);
+    if (limits !== accounts) { accounts = limits; out.accounts = s.accounts; }
     return Object.keys(out).length ? (out as Delta) : null;
   };
 }
@@ -100,6 +111,7 @@ export function apply(state: State, d: Delta): State {
   const out: Record<string, unknown> = { ...state };
   for (const c of COLLS) if (d[c]) out[c] = patch(c, state[c], d[c]!);
   if (d.indexing !== undefined) out.indexing = d.indexing;
+  if (d.accounts) out.accounts = d.accounts;
   return out as unknown as State;
 }
 function patch(c: Coll, old: readonly object[], p: Part<object>): object[] {
@@ -133,6 +145,8 @@ export function clean(raw: unknown): Delta {
     }
     const n = own(d, 'indexing');
     if (typeof n === 'number') out.indexing = fit(num(0, 1), n, f);
+    const a = own(d, 'accounts');
+    if (Array.isArray(a)) out.accounts = fit(ACCOUNTS, a, f);
   } catch { /* was bis hierher brauchbar war, genügt */ }
   return out as Delta;
 }
@@ -150,7 +164,7 @@ export interface Remote { key: string; peer: PeerInfo; state: State; overrides: 
 
 const byTime = (a: { lastActivity: number }, b: { lastActivity: number }): number => b.lastActivity - a.lastActivity, newest = (a: { at: number }, b: { at: number }): number => b.at - a.at;
 const names = new Intl.Collator('de');
-const SORT: { [C in Coll]?: (a: any, b: any) => number } = { projects: byTime, sessions: byTime, assets: newest, links: newest, sitebin: newest, meetings: newest, contacts: (a, b) => names.compare(a.name, b.name), apps: (a, b) => a.port - b.port };
+const SORT: { [C in Coll]?: (a: any, b: any) => number } = { projects: byTime, sessions: byTime, assets: newest, links: newest, sitebin: newest, meetings: newest, contacts: (a, b) => names.compare(a.name, b.name), apps: (a, b) => a.port - b.port, plans: byNext };
 
 // Gemerkt wird je Objekt: Was sich nicht geändert hat, behält seine Identität, und die Oberfläche zeichnet es nicht neu
 const tagged = new WeakMap<object, { sig: string; x: object }>(), tables = new WeakMap<readonly object[], { sig: string; list: object[] }>(), last = new Map<Coll, { from: (readonly object[])[]; list: object[] }>();
@@ -170,7 +184,7 @@ const given: Record<string, number> = Object.create(null);
 export function mixIn(local: State, remotes: readonly Remote[], hues: Record<string, number> = given): State {
   if (!remotes.length) return local;
   const parts = remotes.map((r) => ({ ...r, off: r.peer.status !== 'verbunden', ids: r.state.projects.map((p) => p.id).join('|') }));
-  const hueOf = paint(local, parts, hues), out: Record<string, unknown> = { ...local };
+  const hueOf = paint(local, parts, hues), out: Record<string, unknown> = { ...local, accounts: join([...local.accounts, ...parts.flatMap((r) => r.state.accounts.map((a) => ({ ...a, on: [r.peer.id] })))]) };
   for (const c of COLLS) {
     const from: (readonly object[])[] = [local[c], ...parts.map((r) => (c === 'projects' ? projectsOf(r, hueOf) : entriesOf(c, r)))], was = last.get(c);
     if (was?.from.length === from.length && was.from.every((x, i) => x === from[i])) { out[c] = was.list; continue; }

@@ -4,13 +4,14 @@ import { t, tx, type Msg } from '../shared/i18n';
 import { bare, peerOf } from '../shared/peer';
 import { meetingId } from '../shared/projects';
 import type { Meeting, RecorderOptions } from '../shared/types';
-import { Button, Empty, IconButton, Token } from './bits';
+import { Button, Empty, IconButton, Kbd, Token } from './bits';
 import { Icon } from './icons';
 import { api, showDialog, showMenu, toast, useStore, wb, isDemo } from './store';
 import { openProject } from './dock-api';
 import { clean, giveAsset, giveMeeting } from './menus';
 import { Markdown } from './Markdown';
-import { bytes, clock, dateTime, keys } from './format';
+import { bytes, clock, dateTime } from './format';
+import { RECORD_KEYS } from './system';
 import { PeerName } from './RemotePane';
 import { rightsOf, whyNot } from './rights';
 
@@ -129,10 +130,11 @@ export function RecorderPane({ params }: IDockviewPanelProps<{ projectId: string
   const pid = r.recording ? r.projectId : params.projectId, p = s.projects.find((x) => x.id === pid), far = rightsOf(pid);
   useEffect(() => { api.recorderOpen(); return () => api.recorderClose(); }, []);
   const set = (x: Partial<RecorderOptions>) => api.saveSettings({ recorder: { ...o, ...x } });
-  // Leer = Standardgerät, „-“ = bewusst ohne
-  const loop = o.loopback === '-' ? '' : r.loopbacks.includes(o.loopback) ? o.loopback : r.defaultLoopback, mic = o.mic === '-' ? '' : r.mics.includes(o.mic) ? o.mic : r.defaultMic;
+  // Leer = Standardgerät, „-“ = bewusst ohne. Gibt es gar kein Gerät, bleibt die Wahl von früher stehen
+  // Der neue Recorder nimmt alles auf, was der PC abspielt: Da gibt es nur mit oder ohne
+  const loop = o.loopback === '-' ? '' : r.neu ? 'alles' : r.loopbacks.includes(o.loopback) ? o.loopback : r.defaultLoopback, mic = o.mic === '-' ? '' : r.mics.includes(o.mic) ? o.mic : r.defaultMic;
   const silent = !loop && !mic;
-  const start = () => { api.saveSettings({ recorder: { ...o, loopback: loop || '-', mic: mic || '-' } }); api.recorderStart(pid); };
+  const start = () => { if (!r.neu) api.saveSettings({ recorder: { ...o, loopback: loop || (r.loopbacks.length ? '-' : o.loopback), mic: mic || (r.mics.length ? '-' : o.mic) } }); api.recorderStart(pid); };
   if (r.error) return <div className="pane"><Empty title={t('media.recorderDown')} action={<Button onClick={() => api.recorderOpen()}>{t('media.recorderRetry')}</Button>}>{tx(r.error)}</Empty></div>;
   return (
     <div className="pane page recorder">
@@ -142,13 +144,13 @@ export function RecorderPane({ params }: IDockviewPanelProps<{ projectId: string
       <div className="page-body rec-grid" tabIndex={0}>
         <div className="rec-main">
           <div className="rec-actions">
-            <button onClick={() => api.recorderCmd('add_region')} disabled={!r.running}><Icon n="region" size={20} /><strong>{t('media.screenArea')}</strong><kbd>{keys('ctrl', 'Alt', 'V')}</kbd></button>
-            <button onClick={() => api.recorderCmd('screenshot')} disabled={!r.recording}><Icon n="camera" size={20} /><strong>{t('media.screenshot')}</strong><kbd>{keys('ctrl', 'Alt', 'S')}</kbd></button>
-            <button onClick={() => api.recorderCmd('attention')} disabled={!r.recording} aria-pressed={r.attentionSince !== null}><Icon n="flag" size={20} /><strong>{r.attentionSince !== null ? t('media.importantFor', { time: clock(r.t - r.attentionSince) }) : t('media.markImportant')}</strong><kbd>{keys('ctrl', 'Alt', 'A')}</kbd></button>
+            <button onClick={() => api.recorderCmd('add_region')} disabled={!r.running}><Icon n="region" size={20} /><strong>{t('media.screenArea')}</strong><Kbd k={RECORD_KEYS.region} /></button>
+            <button onClick={() => api.recorderCmd('screenshot')} disabled={!r.recording}><Icon n="camera" size={20} /><strong>{t('media.screenshot')}</strong><Kbd k={RECORD_KEYS.screenshot} /></button>
+            <button onClick={() => api.recorderCmd('attention')} disabled={!r.recording} aria-pressed={r.attentionSince !== null}><Icon n="flag" size={20} /><strong>{r.attentionSince !== null ? t('media.importantFor', { time: clock(r.t - r.attentionSince) }) : t('media.markImportant')}</strong><Kbd k={RECORD_KEYS.important} /></button>
           </div>
           {r.hotkeysBusy.length > 0 && <p className="warn">{t('media.hotkeysBusy', { n: r.hotkeysBusy.length, keys: r.hotkeysBusy.join(', ') })}</p>}
           <section><h3>{t('media.areas')}</h3>
-            {r.running && !r.videoReady && !r.regions.some((x) => x.state === 'starting') && <p className="soft wait" role="status"><span className="spin" aria-hidden="true"><i>◐</i><i>◑</i></span>{t('media.videoLoading')}</p>}
+            {r.running && !r.videoReady && !r.regions.some((x) => x.state === 'starting') && <p className="soft wait" role="status"><span className="spin" aria-hidden="true"><i>◐</i><i>◑</i></span>{t(silent ? 'media.videoLoadingSilent' : 'media.videoLoading')}</p>}
             {r.regions.length ? <ul className="regions">{r.regions.map((x, i) => <li key={x.uid} className={x.state === 'rec' ? 'on-air' : ''}>{ui.previews[x.uid] ? <img src={`data:image/jpeg;base64,${ui.previews[x.uid]}`} alt={t('media.areaPreview', { n: i + 1 })} /> : <span className="no-thumb" />}<p><strong>{t('media.area', { n: i + 1 })}</strong><span className="soft">{x.rect[2]} × {x.rect[3]}, {t(x.state === 'rec' ? 'media.areaRecording' : x.state === 'starting' ? 'media.areaStarting' : x.state === 'error' ? 'media.areaFailed' : 'media.areaIdle')}</span><IconButton n="close" label={t('media.areaRemove', { n: i + 1 })} onClick={() => api.recorderRemoveRegion(x.uid)} /></p></li>)}</ul>
               : <p className="note">{t('media.areasEmpty')}</p>}</section>
           {(r.recording || r.shots.length > 0) && <section><h3>{t('media.screenshots')}</h3>{r.shots.length ? <ul className="plain">{r.shots.map((x) => <li key={x.id}><Icon n="camera" /><time className="clock">{clock(x.t)}</time><span>{x.description || <span className="soft">{t('media.shotNoCaption')}</span>}</span>{x.marks > 0 && <span className="soft">{t('media.marks', { n: x.marks })}</span>}<span className="grow" /><Button onClick={() => api.recorderEditShot(x.id)}>{t('media.shotEdit')}</Button></li>)}</ul> : <p className="note">{t('media.shotsEmpty')}</p>}</section>}
@@ -156,18 +158,21 @@ export function RecorderPane({ params }: IDockviewPanelProps<{ projectId: string
         </div>
         <aside className="rec-side" aria-label={t('media.options')}>
           <fieldset disabled={r.recording || !r.running}><legend>{t('media.sound')}</legend>
-            <label className="field"><span>{t('media.otherSide')}</span><select value={loop} onChange={(e) => set({ loopback: e.target.value || '-' })}><option value="">{t('media.dontRecord')}</option>{r.loopbacks.map((x) => <option key={x} value={x}>{x.replace(/ \[Loopback\]$/, '')}</option>)}</select></label>
+            {r.neu ? <><Check on={!!loop} set={(v) => set({ loopback: v ? '' : '-' })}>{t('media.otherSide')}</Check><p className="soft">{t('media.otherSideAll')}</p></> : <label className="field"><span>{t('media.otherSide')}</span><select value={loop} onChange={(e) => set({ loopback: e.target.value || '-' })}><option value="">{t('media.dontRecord')}</option>{r.loopbacks.map((x) => <option key={x} value={x}>{x.replace(/ \[Loopback\]$/, '')}</option>)}</select></label>}
             {r.recording && loop && <Level v={r.levelSystem} label={t('media.otherSideLevel')} />}
             <label className="field"><span>{t('media.yourVoice')}</span><select value={mic} onChange={(e) => set({ mic: e.target.value || '-' })}><option value="">{t('media.dontRecord')}</option>{r.mics.map((x) => <option key={x}>{x}</option>)}</select></label>
             {r.recording && mic && <Level v={r.levelMic} label={t('media.yourVoiceLevel')} />}
-            <label className="field"><span>{t('media.format')}</span><select value={o.format} onChange={(e) => set({ format: e.target.value as 'mp3' | 'wav' })}><option value="mp3">{t('media.formatMp3')}</option><option value="wav">{t('media.formatWav')}</option></select></label>
+            {!r.neu && <label className="field"><span>{t('media.format')}</span><select value={o.format} onChange={(e) => set({ format: e.target.value as 'mp3' | 'wav' })}><option value="mp3">{t('media.formatMp3')}</option><option value="wav">{t('media.formatWav')}</option></select></label>}
             <Check on={o.aec} set={(v) => set({ aec: v })}>{t('media.echo')}</Check><Check on={o.noise} set={(v) => set({ noise: v })}>{t('media.noise')}</Check></fieldset>
-          <fieldset disabled={r.recording || !r.running}><legend>{t('media.pictureInput')}</legend>
+          <fieldset disabled={r.recording || !r.running}><legend>{t(r.neu ? 'media.picture' : 'media.pictureInput')}</legend>
             <label className="field inline"><span>{t('media.fps')}</span><input type="number" min={1} max={30} value={o.fps} onChange={(e) => set({ fps: Math.max(1, Math.min(30, Number(e.target.value) || 10)) })} /></label>
             <Check on={o.cursor} set={(v) => set({ cursor: v })}>{t('media.cursor')}</Check>
-            <Check on={o.inputLog} set={(v) => set({ inputLog: v })}>{t('media.inputLog')}</Check>
-            {o.inputLog && <p className="warn">{t('media.inputLogWarn')}</p>}
-            {r.recording && o.inputLog && <p className="soft">{t('media.inputCount', r.inputs)}</p>}</fieldset>
+            {!r.neu && <Check on={o.inputLog} set={(v) => set({ inputLog: v })}>{t('media.inputLog')}</Check>}
+            {!r.neu && o.inputLog && <p className="warn">{t('media.inputLogWarn')}</p>}
+            {!r.neu && r.recording && o.inputLog && <p className="soft">{t('media.inputCount', r.inputs)}</p>}</fieldset>
+          {r.neu && <fieldset disabled={r.recording || !r.running}><legend>{t('media.browser')}</legend>
+            <Check on={o.timeline !== false} set={(v) => set({ timeline: v })}>{t('media.events')}</Check>
+            <p className="soft">{t('media.eventsHint')}</p></fieldset>}
         </aside>
       </div>
     </div>

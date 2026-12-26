@@ -4,6 +4,8 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import nodePty from 'node-pty';
@@ -13,7 +15,9 @@ import { HISTORY, useWork, WORK, WORK_ID } from './probe.mjs';
 const args = process.argv.slice(2), withClaude = args.includes('--claude');
 if (withClaude || args.includes('--holen') || args.includes('--beenden')) useWork();
 const own = args.find((a) => !a.startsWith('--')), data = own ?? fs.mkdtempSync(path.join(os.tmpdir(), 'werkbank-e2e-'));
-const ROOT = path.resolve(import.meta.dirname, '..'), WB = ROOT.toLowerCase(), PORT = 8791, PW = 'probe-123', URL_ = `http://127.0.0.1:${PORT}/`;
+// Ein freier Port je Lauf: Laufen zwei gleichzeitig, antwortete sonst die Web-App des anderen
+const PORT = await new Promise((done) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => done(port)); }); });
+const ROOT = path.resolve(import.meta.dirname, '..'), WB = ROOT.toLowerCase(), PW = 'probe-123', URL_ = `http://127.0.0.1:${PORT}/`;
 let bad = 0;
 const t0 = Date.now(), ok = (name, v, extra = '') => { if (!v) bad++; console.log(`${v ? 'OK   ' : 'FEHLT'} ${((Date.now() - t0) / 1000).toFixed(1).padStart(6)} s  ${name}${extra ? '  ' + extra : ''}`); };
 
@@ -27,9 +31,15 @@ const made = [], clear = () => { for (const d of own ? made : [data]) fs.rmSync(
 try {
   if (args.includes('--beenden')) { await askBeforeQuit(); await app.close(); await quitWhileWorking(); process.exit(bad ? 1 : 0); }
   if (args.includes('--holen')) { for (let i = 0; i < 3; i++) { await takeOver(); await closeAll(); } await app.close(); process.exit(bad ? 1 : 0); }
-  if (args.includes('--aufnahme')) { await page.evaluate((root) => window.werkbank.createProject({ name: '', root }), ROOT); await wait((id) => window.__werkbank.state().projects.some((p) => p.id === id), WB); await record(); await app.close(); clear(); process.exit(bad ? 1 : 0); }
+  if (args.includes('--aufnahme')) { await page.evaluate((root) => window.werkbank.createProject({ name: '', root }), ROOT); await wait((id) => window.__werkbank.state().projects.some((p) => p.id === id), WB); await record(); await recordNew(); await app.close(); clear(); process.exit(bad ? 1 : 0); }
   ok('Sitzungen und Projekte gelesen', await wait(() => window.__werkbank.state().sessions.length > 0 && window.__werkbank.state().projects.length > 0), await state((s) => `${s.sessions.length} Sitzungen, ${s.projects.length} Projekte`));
   ok('Verläufe ausgewertet', await wait(() => window.__werkbank.state().indexing >= 1, null, 400_000), await state((s) => `${s.assets.length} Assets, ${s.links.length} Links, ${s.sitebin.length} Sitebin-Seiten`));
+  // Verbrauch: Der Zähler liest auch die Verläufe der Agents, das dauert länger als der Index
+  const usage = () => page.evaluate(() => window.werkbank.usage('', [0, Date.now() + 1])); let used = await usage();
+  for (const end = Date.now() + 400_000; used.ready < 1 && Date.now() < end; used = await usage()) await page.waitForTimeout(1000);
+  const add = (l) => l.reduce((n, x) => n + x.sum[0], 0); ok('Verbrauch gezählt: Projekte und Modelle ergeben dieselbe Summe', used.ready === 1 && used.bars[0][0] > 0 && add(used.projects) === used.bars[0][0] && add(used.models) === used.bars[0][0], `${Math.round(used.bars[0][0] / 1e6)} Mio.`);
+  await page.evaluate(() => window.__werkbank.setUi({ usage: { period: 'gesamt', by: 'projects' } })); await page.locator('.usage-line').click();
+  ok('Die Zeile unten öffnet die Seite „Verbrauch“ mit Balken und Projekten', await wait(() => document.querySelectorAll('.usage .col .own').length > 0 && document.querySelectorAll('.usage tbody tr').length > 0, null, 10_000));
   if (!(await state((s, id) => s.projects.some((p) => p.id === id), WB))) await page.evaluate((root) => window.werkbank.createProject({ name: '', root }), ROOT);
   await closeAll();
 
@@ -89,6 +99,7 @@ try {
   if (asset && home && home !== WB) { await page.evaluate(([id, f]) => window.werkbank.addAssets(id, [f]), [home, asset.path]); await wait((id) => window.__werkbank.state().assets.some((a) => a.projectId === id && a.name.startsWith('Einfügung')), home, 15_000); asset = await state((s, id) => s.assets.find((a) => a.projectId === id && a.name.startsWith('Einfügung')), home); }
   if (parked && asset) {
     await wb('openSession', parked); ok('Geparkte Sitzung ist ohne Prozess lesbar', await wait(() => document.querySelectorAll('.reader .turn').length > 0, null, 20_000));
+    ok('Auch über jeder Nachricht von Claude steht Datum und Uhrzeit', await wait(() => { const l = [...document.querySelectorAll('.reader .turn.claude')]; return l.length > 0 && l.every((e) => /\d.*\d\d:\d\d/.test(e.querySelector('.when')?.textContent ?? '')); }, null, 5000));
     ok('Tastatur ist sofort in der Eingabe', await wait(() => document.activeElement?.matches('.composer textarea'), null, 5000));
     await page.locator('.dv-render-overlay:visible .pane-head').getByRole('button', { name: 'Mitgeben' }).click(); await page.getByRole('menuitem', { name: asset.name }).click();
     ok('Mitgeben legt den Pfad in die Eingabe', await wait((n) => document.querySelector('.composer textarea')?.value.includes(n), asset.name, 8000));
@@ -124,6 +135,31 @@ try {
   await wb('openProject', WB, 'contacts'); await page.getByRole('button', { name: 'Mehr zu Probe Person' }).click(); await page.getByRole('menuitem', { name: 'Entfernen' }).click();
   const gone = await wait(() => !window.__werkbank.state().contacts.some((c) => c.name === 'Probe Person'), null, 5000); await page.getByRole('button', { name: 'Rückgängig' }).click();
   ok('Entfernt und mit Rückgängig zurückgeholt', gone && await wait(() => window.__werkbank.state().contacts.some((c) => c.name === 'Probe Person'), null, 5000));
+
+  // Zeitplan: angelegt wie von Hand, ausgeschaltet, gelöscht und zurückgeholt. Er liegt am Tag danach, darum läuft hier nichts los
+  await wb('openProject', WB, 'plans'); await page.locator('.empty .btn').click(); const form = page.locator('dialog[open]'); await form.locator('button[type=submit]').click();
+  ok('Ohne Auftrag sagt der Zeitplan, was fehlt', await wait(() => /tun soll/.test(document.querySelector('dialog[open] .error')?.textContent ?? ''), null, 5000));
+  await form.locator('textarea').fill('Sag nur: Probe'); await form.locator('select').selectOption('einmal'); await form.locator('button[type=submit]').click();
+  const plan = () => state((x) => { const p = x.plans[0]; return p && { ...p, n: x.plans.length }; });
+  const dated = await wait(() => window.__werkbank.state().plans.length === 1 && !document.querySelector('dialog[open]'), null, 5000), first = await plan();
+  ok('Zeitplan angelegt, der nächste Lauf ist morgen', dated && first.title === 'Sag nur: Probe' && first.on && first.next > Date.now() && first.next < Date.now() + 2 * 864e5, new Date(first?.next ?? 0).toLocaleString('de-AT'));
+  await page.locator('.plan-on').click(); ok('Ausgeschaltet gibt es keinen nächsten Lauf', await wait(() => window.__werkbank.state().plans[0]?.next === 0 && !!document.querySelector('.plans .off'), null, 5000));
+  await page.locator('.plans .icon-btn').click(); await page.locator('.menu .danger').click(); const away = await wait(() => !window.__werkbank.state().plans.length, null, 5000);
+  await page.getByRole('button', { name: 'Rückgängig' }).last().click(); ok('Gelöscht und zurückgeholt', away && await wait(() => window.__werkbank.state().plans.length === 1, null, 5000)); await page.evaluate((id) => window.werkbank.removePlan(id), first.id);
+
+  // Suche in Claudes Antworten: Der Treffer führt genau zu der Antwort, in der es steht
+  ok('Claudes Antworten sind eingelesen', await wait(() => window.__werkbank.state().answersReady >= 1, null, 400_000));
+  await page.evaluate(() => window.__werkbank.setUi({ palette: true })); await page.locator('.palette input').fill('werkbank'); const t1 = Date.now(), shown = await wait(() => document.querySelectorAll('.palette .quote').length > 3, null, 10_000);
+  ok('Suche in Antworten', shown, `${await page.locator('.palette .quote').count()} Treffer, ${Date.now() - t1} ms`);
+  if (shown) {
+    await page.locator('.palette .quote').nth(2).click();
+    ok('Der Treffer öffnet die Stelle, hervorgehoben und im Bild', await wait(() => { const b = document.querySelector('.reader-scroll')?.getBoundingClientRect(), r = [...(CSS.highlights.get('fund') ?? [])]; return !!document.querySelector('.spot-row') && r.some((x) => { const y = x.getBoundingClientRect(); return y.top >= b.top && y.bottom <= b.bottom; }); }, null, 15_000));
+    // Hat die Sitzung ein Terminal, führt der Knopf dorthin, sonst ans Ende des Verlaufs
+    const place = () => page.evaluate(() => { const p = window.__werkbank.dock().activePanel, e = p?.view?.content?.element?.querySelector('.reader-scroll') ?? [...document.querySelectorAll('.reader-scroll')].find((x) => x.checkVisibility()); return { tab: p?.id.slice(0, 2), stelle: !!document.querySelector('.spot-row'), rest: e ? Math.round(e.scrollHeight - e.scrollTop - e.clientHeight) : null, teile: e?.querySelectorAll('.turn').length ?? 0, terminal: !!document.querySelector('.term .xterm') }; });
+    await page.locator('.spot-row .btn').click(); let at; for (let n = 0; n < 100; n++) { at = await place(); if (!at.stelle && at.teile > 0 && Math.abs(at.rest) < 6) break; await page.waitForTimeout(100); }
+    ok('… und von dort geht es zurück ans Ende', !at.stelle && at.teile > 0 && Math.abs(at.rest) < 6, JSON.stringify(at));
+  }
+  await closeAll();
   // Eine Testaufnahme gehört zu einem Projekt und ist in einem anderen verknüpft. Die Verknüpfung lösen darf das Original nicht berühren
   const homes = path.join(data, 'Projekte'), folder = fs.readdirSync(homes).find((n) => { try { return fs.readFileSync(path.join(homes, n, '.projekt'), 'utf8').trim() === WB; } catch { return false; } });
   const round = path.join(homes, folder, 'Meetings', 'Testrunde'), other = await state((s, id) => s.projects.find((p) => p.id !== id).id, WB); fs.mkdirSync(round, { recursive: true }); fs.writeFileSync(path.join(round, 'x_mic.mp3'), 'ton');
@@ -138,7 +174,7 @@ try {
   const later = path.join(homes, folder, 'Meetings', 'Testrunde spät'), lateId = path.resolve(later).toLowerCase(), say = () => app.evaluate(({ BrowserWindow }, a) => BrowserWindow.getAllWindows()[0].webContents.send('recorded', ...a), [lateId, WB]);
   await say(); await page.waitForTimeout(2500); fs.mkdirSync(later); fs.writeFileSync(path.join(later, 'x_mic.mp3'), 'ton'); await page.evaluate(([id, f]) => window.werkbank.addAssets(id, [f]), [WB, path.join(later, 'x_mic.mp3')]);
   ok('Fertige Aufnahme geht auf, auch wenn sie spät in der Liste steht', await wait((id) => window.__werkbank.dock().activePanel?.id === 'm:' + id, lateId, 8000), await page.evaluate(() => window.__werkbank.dock().activePanel?.id));
-  await record(say);
+  await record(say); await recordNew();
   await keys('F1'); ok('F1 zeigt die Tasten', await wait(() => document.querySelector('dialog[open] .keys'), null, 5000)); await page.keyboard.press('Escape');
 
   // Teilen und Wiederherstellen
@@ -173,6 +209,47 @@ try {
 }
 console.log(bad ? `${bad} Prüfungen fehlgeschlagen.` : 'Alle Prüfungen bestanden.');
 process.exit(bad ? 1 : 0);
+
+/** Dasselbe mit dem Recorder ohne Python, gewählt wie von einem Menschen in den Einstellungen. Danach ist wieder der alte dran */
+async function recordNew() {
+  const set = (x) => page.evaluate((o) => window.werkbank.saveSettings({ recorder: { ...window.__werkbank.state().settings.recorder, ...o } }), x), rec = (f, ms) => wait(f, null, ms);
+  if (!await rec(() => { const r = window.__werkbank.state().recorder; return !r.running && !r.starting; }, 30_000)) { ok('Alter Recorder beendet', false); return; }
+  await set({ inputLog: false, fps: 10, loopback: '', mic: '' }); await wb('openRecorder', WB); await rec(() => window.__werkbank.state().recorder.running, 60_000);
+  const choose = async (label) => { await page.evaluate(() => window.__werkbank.showDialog({ kind: 'settings' })); await page.locator('dialog[open]').getByLabel('Aufnahme').selectOption({ label }); await page.locator('dialog[open] button[type=submit]').click(); };
+  await choose('Neuer Recorder, zum Ausprobieren'); ok('Gewechselt bei offener Seite: Der alte ist zu, die Seite zeigt nur, was der neue kann', await rec(() => { const r = window.__werkbank.state().recorder; return r.neu && r.running; }, 30_000) && await page.evaluate(() => { const x = document.querySelector('.recorder .rec-side').textContent; return !/Format|Tastatur/.test(x) && /Alles, was der PC abspielt/.test(x) && [...document.querySelectorAll('.recorder .rec-side option')].slice(1).every((o) => /^Fake /.test(o.textContent)) && /Klicks und Fehler/.test(x); }));
+  ok('Neuer Recorder bereit, ohne Python', await rec(() => { const r = window.__werkbank.state().recorder; return r.running && r.videoReady && !r.error; }, 30_000) && await app.evaluate(() => !process._getActiveHandles().some((h) => /aufnahme\.exe$|python\.exe$/i.test(h.spawnfile ?? ''))), await state((s) => s.recorder.error));
+  await app.evaluate(async ({ BrowserWindow, screen }) => {
+    const a = screen.getPrimaryDisplay().workArea, w = globalThis.testCard = new BrowserWindow({ x: a.x + 16, y: a.y + a.height - 136, width: 160, height: 120, frame: false, show: false, focusable: false, skipTaskbar: true, thickFrame: false, roundedCorners: false }); w.setAlwaysOnTop(true, 'screen-saver');
+    await w.loadURL('data:text/html,<body style="margin:0;background:rgb(31,111,235)">'); w.showInactive(); await new Promise((r) => setTimeout(r, 400));
+    const b = screen.dipToScreenRect(w, w.getBounds()); globalThis.recorder().send({ cmd: 'add_region', rect: [b.x, b.y, b.width, b.height] });
+  });
+  await rec(() => window.__werkbank.state().recorder.regions.length === 1, 10_000); await page.evaluate((id) => window.werkbank.recorderStart(id), WB);
+  const films = await rec(() => window.__werkbank.state().recorder.regions[0]?.state === 'rec', 20_000); await page.evaluate(() => window.werkbank.recorderCmd('attention')); await page.waitForTimeout(1500);
+  const { dir, attentionSince } = await state((s) => s.recorder); if (dir) made.push(dir); ok('Neuer Recorder nimmt auf und merkt sich Wichtiges', films && attentionSince !== null && await rec(() => document.querySelectorAll('.regions img').length === 1, 5000));
+  await clicks(dir);
+  await page.evaluate(() => window.werkbank.recorderCmd('stop')); const over = await rec(() => !window.__werkbank.state().recorder.recording && !window.__werkbank.state().recorder.running, 20_000); await app.evaluate(() => globalThis.testCard.destroy());
+  const s = JSON.parse(fs.readFileSync(path.join(dir, 'session.json'), 'utf8')), v = s.videos[0] ?? {}; ok('Neuer Recorder: beendet, gespeichert, Fenster weg', over && s.settings.format === 'opus' && s.ended_wall && v.frame_count > 5 && fs.statSync(path.join(dir, v.video)).size > 1000 && await app.evaluate(({ webContents }) => !webContents.getAllWebContents().some((w) => w.getURL().includes('/aufnahme/'))), `${v.frame_count} Bilder`);
+  ok('  Beide Tonspuren, vom Anfang bis zum Ende', s.audio.length === 2 && s.audio.every((a) => /_(mic|system)\.m4a$/.test(a.file) && fs.statSync(path.join(dir, a.file)).size > 1000 && a.start_offset_s < 2.5 && Math.abs(a.start_offset_s + a.duration_s - s.duration_s) < 0.3), s.audio.map((a) => `${a.device} ab ${a.start_offset_s} s, ${a.duration_s} s`).join(', '));
+  await set({ loopback: '-', mic: '-' });
+  ok('  Der Klick steht auch in PROTOKOLL.md', /`Bezahlen`/.test(fs.readFileSync(path.join(dir, 'PROTOKOLL.md'), 'utf8')));
+  ok('Die neue Aufnahme steht im Projekt', await wait((d) => window.__werkbank.state().meetings.some((m) => m.dir === d && m.videos.length === 1), dir, 10_000));
+  await wb('openRecorder', WB); await choose('Bisheriger Recorder'); ok('Und zurück', await rec(() => { const r = window.__werkbank.state().recorder; return !r.neu && r.running && !r.error; }, 60_000)); await page.evaluate(() => window.__werkbank.dock().getPanel('recorder')?.api.close()); await rec(() => !window.__werkbank.state().recorder.running, 30_000);
+}
+
+/** Zeitachse: ein Klick in einer Seite des eingebauten Browsers. Maus und Tasten gibt es nur in dieser Seite. Was alles nicht hineindarf, prüft zeitachse.mjs */
+async function clicks(dir) {
+  const site = http.createServer((_q, a) => { a.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); a.end('<!doctype html><title>Kasse</title><input id="name"><button id="zahlen" style="width:160px;height:40px" onclick="console.error(\'Unbekannt: \' + document.querySelector(\'#name\').value)">Bezahlen</button>'); });
+  await new Promise((r) => site.listen(0, '127.0.0.1', r)); const url = `http://127.0.0.1:${site.address().port}/kasse`; await wb('openUrl', WB, `${url}?kunde=Geheim-1#Geheim-2`, 'Kasse');
+  const done = await app.evaluate(async ({ webContents }, url) => {
+    let w; for (let i = 0; i < 300 && !(w = webContents.getAllWebContents().find((x) => x.getType() === 'webview' && x.getURL().startsWith(url) && !x.isLoading())); i++) await new Promise((r) => setTimeout(r, 50));
+    if (!w) return false; await new Promise((r) => setTimeout(r, 500)); w.debugger.attach(); await w.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }); const press = async (q) => { const [x, y] = await w.executeJavaScript(`(() => { const r = document.querySelector('${q}').getBoundingClientRect(); return [r.x + 20, r.y + r.height / 2]; })()`); for (const type of ['mousePressed', 'mouseReleased']) { await w.debugger.sendCommand('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); await new Promise((r) => setTimeout(r, 80)); } };
+    await press('#name'); await w.debugger.sendCommand('Input.insertText', { text: 'Geheim-3' }); await press('#zahlen');
+    w.debugger.detach(); return true;
+  }, url);
+  await page.waitForTimeout(1800); site.close(); site.closeAllConnections();
+  const file = path.join(dir, 'timeline.jsonl'), text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '', lines = text.split('\n').filter(Boolean).map((l) => JSON.parse(l)), click = lines.find((l) => l.role === 'button');
+  ok('Zeitachse: Klick mit Element und Bild, Konsolenfehler, nichts Getipptes', done && click?.text === 'Bezahlen' && click.url === url && fs.statSync(path.join(dir, click.image ?? 'fehlt'), { throwIfNoEntry: false })?.size > 500 && lines.some((l) => l.kind === 'console' && l.text === 'Unbekannt: …') && !/Geheim/.test(text), text.slice(0, 600));
+}
 
 /** Bereich wählen, dann starten, mit dem Programm, das die App wirklich benutzt. Aufgenommen wird nur ein eigenes kleines Fenster, kein Ton. Das Eingabeprotokoll ist
  *  im Test eine Attrappe (inputlog.py). Ältere Pakete kennen sie nicht und schrieben mit, was hier getippt wird: Dort bleibt es aus. */

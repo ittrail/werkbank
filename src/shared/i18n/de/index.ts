@@ -13,3 +13,6 @@ export { default as media } from './media.json';
 export { default as main } from './main.json';
 export { default as recorder } from './recorder.json';
 export { default as remote } from './remote.json';
+export { default as usage } from './usage.json';
+export { default as plan } from './plan.json';
+export { default as shot } from './shot.json';

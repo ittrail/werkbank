@@ -8,6 +8,7 @@ import { pipeline, type Readable } from 'node:stream';
 import type { TermExit, TermInfo } from '../shared/api';
 import { msg, type Msg } from '../shared/i18n';
 import { systemOf } from '../shared/peer';
+import { ITSELF } from '../shared/terminal';
 import type { PeerInfo, PeerSystem, State } from '../shared/types';
 import { EXIT, fit, one, TERM, type Fit } from './routes';
 import { apply, blank, clean } from './sync';
@@ -40,10 +41,10 @@ export interface ClientOptions {
   /** Die Leitung bestätigt nichts mehr. Ist sie tot, ist es die Verbindung zum Proxy meist auch */
   doubtRelay?(): void;
 }
-/** Getipptes, das nicht ankam. text kann ein Passwort enthalten: nie zeigen, nie ins Protokoll. maybe = Es riss dabei ab, vielleicht kam es noch an. Sonst ging es nie hinaus. gone = Es kam an, aber das Terminal ist zu Ende oder nicht mehr freigegeben. */
-export interface Unsent { ptyId: string; text: string; chars: number; maybe: boolean; gone?: true }
+/** Getipptes, das nicht ankam. text kann ein Passwort enthalten: nie zeigen, nie ins Protokoll. maybe = Es riss dabei ab, vielleicht kam es noch an. Sonst ging es nie hinaus. gone = Es kam an, aber das Terminal ist zu Ende oder nicht mehr freigegeben. asked = Dort stand schon eine andere Frage als hier. */
+export interface Unsent { ptyId: string; text: string; chars: number; maybe: boolean; why?: 'gone' | 'asked' }
 /** Ein Terminal beim Zusehen. fresh: Ab hier kommt der ganze Inhalt noch einmal, das Bisherige gehört weg. */
-export interface FarSink extends Omit<TermSink, 'live'> {
+export interface FarSink extends Omit<TermSink, 'live' | 'asks'> {
   fresh(): void;
   /** left wie bei Api.onTermData */
   data(d: string, left?: number): void;
@@ -63,8 +64,6 @@ const HURRY = 2000;
 export const LATELY = 120_000;
 /** Ist eine Eingabe so lange nicht bestätigt, muss die Leitung in PROBE Schlägen zeigen, dass sie noch lebt. Im Funkloch stirbt sie sonst unbemerkt und reißt alles Getippte mit. GATHER = so lange sammelt sich, was zu melden ist */
 const UNHEARD = 2000, PROBE = 4, GATHER = 700, MAX_TOLD = 1e6;
-/** Was ein Terminal von selbst schickt: Antworten auf Abfragen, Blick, Maus. Geht das verloren, fehlt niemandem etwas */
-const ITSELF = /^\x1b(\[[IO]|\[<[\d;]*[Mm]|\[M[^]{3}|\[[?>]?[\d;]*([cnRt]|\$y)|P[^]*\x1b\\|\]\d+;[^]*)$/;
 const SAME: Fit = { strict: false, id: (_of, id) => id };
 const isMsg = (v: unknown): Msg => (fit({ t: 'msg' }, v, SAME) as Msg | undefined) ?? msg('remote.errFailed');
 
@@ -72,6 +71,8 @@ class Reader {
   id = ''; pos = 0;
   /** Bis zu dieser Stelle ist es Verlauf. Eine Werkbank bis 1.1 sagt es nicht, dort gilt alles als laufend */
   past = 0;
+  /** Marke der Frage, die hier zu sehen ist, siehe src/kern/fragen.ts. Eine ältere Werkbank schickt keine */
+  asks = '';
   stream?: ClientHttp2Stream;
   retry?: NodeJS.Timeout;
   constructor(readonly ptyId: string, public sink: FarSink) {}
@@ -81,6 +82,8 @@ export class PeerClient {
   /** So wie die Oberfläche es zeigt: Ein Aussetzer von ein paar Sekunden ist keine Meldung wert */
   status: 'verbunden' | 'verbindet' | 'offline' | 'versionen' = 'offline';
   granted: PeerInfo['granted'] = null;
+  /** Was sie über den Anfang hinaus kann, seit der letzten Begrüßung */
+  can: string[] = [];
   state?: State;
   lastSeen = 0;
   private session?: ClientHttp2Session;
@@ -204,6 +207,7 @@ export class PeerClient {
       const version = String(hello?.version ?? '').slice(0, 40);
       this.o.hello({ name: String(hello?.name ?? ''), version, system: systemOf(hello?.system) });
       if (hello?.protocol !== PROTOCOL) { s.destroy(); this.granted = null; this.set('versionen'); return this.again(RARE); }
+      this.can = Array.isArray(hello.can) ? hello.can.filter((x: unknown) => typeof x === 'string' && /^\w{1,40}$/.test(x)).slice(0, 50) : [];
       this.grant(hello.granted);
       await Promise.race([this.stand(s, version, more), late]);
       if (s.destroyed || this.closed) throw new Error('abgerissen');
@@ -230,7 +234,8 @@ export class PeerClient {
   }
   private grant(g: any): void {
     const level = fit(one('lesen', 'arbeiten'), g?.level, SAME) as 'lesen' | 'arbeiten', projects = fit(one('keine', 'auswahl', 'alle'), g?.projects, SAME) as 'keine' | 'auswahl' | 'alle';
-    if (this.granted?.level !== level || this.granted.projects !== projects) { this.granted = { projects, level }; this.o.change(); }
+    const limits = typeof g?.limits === 'boolean' ? { limits: g.limits as boolean } : {};
+    if (this.granted?.level !== level || this.granted.projects !== projects || this.granted.limits !== limits.limits) { this.granted = { projects, level, ...limits }; this.o.change(); }
   }
 
   /** Erfüllt, sobald der erste ganze Stand da ist. more meldet bis dahin jedes Stück davon */
@@ -315,7 +320,8 @@ export class PeerClient {
     const soon = Date.now() - this.torn < INPUT_AGE && (this.there || !this.o.relayed?.());
     if (this.closed || !(this.session || soon || this.status === 'verbunden')) return false;
     const x: PeerClient['unsaid'][number] = { n: this.count + 1, line: '', at: Date.now(), sent: !!this.pipe };
-    x.line = JSON.stringify([x.n, method, args]) + '\n';
+    // Eine ältere Werkbank überliest das Vierte
+    x.line = JSON.stringify(method === 'write' ? [x.n, method, args, { q: this.readers.get(String(args[0]))?.asks ?? '' }] : [x.n, method, args]) + '\n';
     if (method === 'write') x.typed = args as [string, string];
     // So viel unbestätigte Eingabe heißt: Drüben hört niemand mehr zu
     if (this.held + x.line.length > MAX_UNSAID) return false;
@@ -336,10 +342,10 @@ export class PeerClient {
     }
   }
   /** Diese Eingabe kommt nicht an. Gemeldet wird gebündelt: Wer ohne Leitung tippt, bekommt sonst je Taste eine Meldung */
-  miss(id: string, text: string, maybe = false, gone = false): void {
+  miss(id: string, text: string, maybe = false, why?: Unsent['why']): void {
     if (!text || ITSELF.test(text) || this.closed) return;
-    let u = this.missed.find((m) => m.ptyId === id && m.maybe === maybe && !!m.gone === gone);
-    if (!u) this.missed.push(u = { ptyId: id, text: '', chars: 0, maybe, ...(gone ? { gone } : {}) });
+    let u = this.missed.find((m) => m.ptyId === id && m.maybe === maybe && m.why === why);
+    if (!u) this.missed.push(u = { ptyId: id, text: '', chars: 0, maybe, ...(why ? { why } : {}) });
     u.text += text.slice(0, MAX_TOLD - u.text.length); u.chars += [...text].length;
     this.telling ??= setTimeout(() => { const all = this.missed; this.missed = []; this.telling = undefined; this.o.unsent?.(all); }, GATHER);
   }
@@ -373,8 +379,9 @@ export class PeerClient {
     readLines(r, 1000, (x) => {
       if (!Number.isSafeInteger(x?.a) || this.session !== s) return;
       let k = 0;
-      // no: angekommen, aber das Terminal gab es nicht mehr, oder es ist nicht mehr freigegeben. Eine ältere Werkbank sagt es nicht
-      while (k < this.unsaid.length && this.unsaid[k].n <= x.a) { const u = this.unsaid[k++]; this.held -= u.line.length; if (u.typed && Array.isArray(x.no) && x.no.includes(u.n)) this.miss(...u.typed, false, true); }
+      // no: angekommen, aber das Terminal gab es nicht mehr, oder es ist nicht mehr freigegeben. q: Es hätte eine Frage beantwortet, die hier noch nicht zu sehen war. Eine ältere Werkbank sagt es nicht
+      const why = (n: number): Unsent['why'] => (Array.isArray(x.no) && x.no.includes(n) ? 'gone' : Array.isArray(x.q) && x.q.includes(n) ? 'asked' : undefined);
+      while (k < this.unsaid.length && this.unsaid[k].n <= x.a) { const u = this.unsaid[k++]; this.held -= u.line.length; const w = why(u.n); if (u.typed && w) this.miss(...u.typed, false, w); }
       this.unsaid.splice(0, k);
       if (!first) return;
       first = false;
@@ -433,9 +440,10 @@ export class PeerClient {
         if (old) r.sink.data(d.slice(0, old), Math.max(0, r.past - r.pos));
         if (old < d.length || !d) r.sink.data(d.slice(old));
       }
+      else if (typeof x?.q === 'string') r.asks = x.q.slice(0, 200);
       else if (Number.isSafeInteger(x?.v)) r.past = x.v;
       else if (Array.isArray(x?.s)) { r.pos++; const [c, rows] = x.s; if (Number.isInteger(c) && Number.isInteger(rows) && c > 1 && rows > 1 && c <= 2000 && rows <= 2000) r.sink.size(c, rows); }
-      else if (typeof x?.n === 'string') { r.id = x.n.slice(0, 40); r.pos = r.past = 0; r.sink.fresh(); }
+      else if (typeof x?.n === 'string') { r.id = x.n.slice(0, 40); r.pos = r.past = 0; r.asks = ''; r.sink.fresh(); }
       else if (Number.isFinite(x?.e)) gone(x.e);
     });
   }

@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden;background:#1f6feb;cursor:none}canvas{display:block}</style><canvas></canvas><script>
+// Erfundener Inhalt: Rand in fester Farbe (daran erkennt die Probe ihr eigenes Fenster), oben die Uhr in Hundertstelsekunden als zehn Felder, unten Text und Farben
+const c = document.querySelector('canvas'), k = devicePixelRatio, W = c.width = Math.round(innerWidth * k), H = c.height = Math.round(innerHeight * k), g = c.getContext('2d', { alpha: false }), R = 8; c.style.width = innerWidth + 'px';
+const ruhig = location.hash.includes('ruhig');
+g.fillStyle = '#c81fbe'; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.fillRect(R, R, W - 2 * R, H - 2 * R);
+['#ff0000', '#00a000', '#0000ff', '#808080', '#1f6feb'].forEach((f, i) => { g.fillStyle = f; g.fillRect(R + i * (W - 2 * R) / 5, H - R - 40, (W - 2 * R) / 5, 40); });
+g.fillStyle = '#111'; g.font = '13px "Segoe UI", sans-serif'; ['Erfundener Text zum Prüfen der Schärfe: äöüß 0123456789', 'Rechnung 4711, Betrag 1.234,56 €, fällig am 24.12.2026', 'const summe = posten.reduce((a, p) => a + p.preis, 0);'].forEach((t, i) => { g.font = i === 2 ? '12px Consolas, monospace' : '13px "Segoe UI"'; g.fillText(t, 20, 150 + i * 22); });
+g.font = '11px "Segoe UI"'; g.fillStyle = '#c00000'; g.fillText('Rot und klein: Menü Datei Bearbeiten Ansicht', 20, 216); g.fillStyle = '#0050c8'; g.fillText('Blau und klein: https://beispiel.invalid/pfad', 20, 234);
+let last = -1; const tick = () => { const n = Math.floor(Date.now() / 10) & 1023; if (n !== last && (!location.hash.includes('stoss') || Date.now() % 2000 < 500)) { last = n; for (let i = 0; i < 10; i++) { g.fillStyle = n >> (9 - i) & 1 ? '#fff' : '#000'; g.fillRect(R + i * (W - 2 * R) / 10, R, (W - 2 * R) / 10, 100); } } if (!ruhig) requestAnimationFrame(tick); }; tick();
+</script>

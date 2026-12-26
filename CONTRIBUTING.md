@@ -5,7 +5,7 @@ larger change, open an issue first, so that we can agree on the direction before
 
 ## Set up
 
-You need Windows, Node.js 22.12 or newer and, for the recorder, Python 3.13. Clone
+You need Node.js 22.12 or newer and, for the previous recorder on Windows, Python 3.13. Clone
 [werkbank-proxy](https://github.com/ittrail/werkbank-proxy) next to this repository and run
 `npm ci` in both. The [README](README.md#building-from-source) has the commands.
 

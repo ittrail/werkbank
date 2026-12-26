@@ -1,7 +1,11 @@
 {
   "gone": "Dieses Projekt gibt es nicht mehr",
   "goneText": "Es hat keine Sitzungen mehr und wurde nicht von Hand angelegt.",
-  "showFolder": "Ordner im Explorer zeigen",
+  "showFolder": {
+    "win32": "Ordner im Explorer zeigen",
+    "darwin": "Ordner im Finder zeigen",
+    "linux": "Ordner im Dateimanager zeigen"
+  },
   "newAgent": "Neuer Agent",
   "sections": "Bereiche",
   "lastPrompt": "Zuletzt: {text}",
@@ -89,9 +93,12 @@
   "copyEmail": "E-Mail-Adresse kopieren",
   "contactRemoved": "„{name}“ entfernt",
   "meetingLink": "Vorhandene Aufnahme",
+  "meetingLinkOnly": "Aufnahme verknüpfen",
   "meetingRecord": "Aufnahme starten",
   "meetingsEmpty": "Noch kein Meeting",
   "meetingsEmptyText": "Nimm Ton, Bildschirmbereiche und Screenshots auf, oder nur eines davon. Danach gibst du das Protokoll einem Agent.",
+  "meetingsEmptyLink": "Aufnehmen kann Werkbank bisher nur unter Windows. Liegt der Ordner einer Aufnahme auf diesem PC, verknüpfe ihn. Dann spielst du sie hier ab und gibst das Protokoll einem Agent.",
+  "meetingsEmptyFar": "Aufnehmen kann Werkbank bisher nur unter Windows. Was auf {name} aufgenommen wird, erscheint hier von selbst.",
   "videos": {
     "one": "{n} Video",
     "other": "{n} Videos"

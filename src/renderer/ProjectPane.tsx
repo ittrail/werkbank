@@ -4,6 +4,7 @@ import { getLang, t } from '../shared/i18n';
 import type { Asset, RunningApp, Session } from '../shared/types';
 import { Age, arrowNav, Button, copyText, Empty, IconButton, StatusIcon, Token } from './bits';
 import { Icon } from './icons';
+import { Plans } from './PlanPane';
 import { PeerName } from './RemotePane';
 import { api, removed, showDialog, showMenu, useStore, wb, type Section } from './store';
 import { openAsset, openMeeting, openOutside, openRecorder, openSession, openShell, openUrl } from './dock-api';
@@ -14,6 +15,7 @@ import { bytes, clock, dateTime, dayGroup, gb, host, shellName, statusText } fro
 import { basename } from '../shared/projects';
 import { drag } from './drag';
 import { rightsOf, whyNot } from './rights';
+import { canRecord, mod } from './system';
 
 export function ProjectPane({ params, api: panel }: IDockviewPanelProps<{ projectId: string; section: Section }>) {
   const { state: s } = useStore();
@@ -37,7 +39,7 @@ export function ProjectPane({ params, api: panel }: IDockviewPanelProps<{ projec
       <div className="page-body" role="tabpanel" aria-labelledby={`tab-${sec}`} tabIndex={0}>
         {!r.online && !n(sec) ? <Empty title={t('project.farAway')}>{t('project.farAwayText', { name: r.pc })}</Empty> : <>
           {sec === 'agents' && <Agents projectId={p.id} />}{sec === 'assets' && <Assets projectId={p.id} />}{sec === 'apps' && <Apps projectId={p.id} />}{sec === 'sitebin' && <Sites projectId={p.id} />}
-          {sec === 'links' && <Links projectId={p.id} />}{sec === 'contacts' && <Contacts projectId={p.id} />}{sec === 'meetings' && <Meetings projectId={p.id} />}</>}
+          {sec === 'links' && <Links projectId={p.id} />}{sec === 'contacts' && <Contacts projectId={p.id} />}{sec === 'meetings' && <Meetings projectId={p.id} />}{sec === 'plans' && <Plans projectId={p.id} />}</>}
       </div>
     </div>
   );
@@ -57,7 +59,7 @@ export function SessionTable({ list, withProject, flat }: { list: Session[]; wit
         return part.length ? (
           <section key={g}>{g && <h3>{g}</h3>}<ul>{part.map((x) => (
             <li key={x.id} className={x.live ? '' : 'parked'} onContextMenu={(e) => showMenu(e, sessionMenu(x))}>
-              <button data-row {...drag({ kind: 'session', id: x.id })} onClick={(e) => openSession(x.id, { side: e.ctrlKey })} title={`${x.title}\n${x.cwd}${x.lastPrompt ? `\n\n${t('project.lastPrompt', { text: x.lastPrompt })}` : ''}`}>
+              <button data-row {...drag({ kind: 'session', id: x.id })} onClick={(e) => openSession(x.id, { side: mod(e) })} title={`${x.title}\n${x.cwd}${x.lastPrompt ? `\n\n${t('project.lastPrompt', { text: x.lastPrompt })}` : ''}`}>
                 {withProject && <Token p={s.projects.find((p) => p.id === x.projectId)} size={26} />}
                 <StatusIcon s={x} />
                 <span className="two"><strong>{x.title}</strong><span>{x.lastPrompt || t('project.noPrompt')}</span></span>
@@ -153,7 +155,7 @@ function Links({ projectId }: { projectId: string }) {
   if (!all.length) return <Empty title={t('project.linksEmpty')} action={add}>{work && t('project.linksEmptyText')}</Empty>;
   const row = (x: (typeof all)[number]) => (
     <li key={x.id}>{work && <IconButton n="star" label={t(x.pinned ? 'project.linkUnpin' : 'project.linkPin')} active={x.pinned} className={x.pinned ? 'gold' : ''} onClick={() => api.pinLink(x.id, !x.pinned)} />}
-      <button className="link-main" {...drag({ kind: 'url', projectId, url: x.url, title: x.title })} onClick={(e) => openUrl(projectId, x.url, x.title, { side: e.ctrlKey })} title={x.url}><strong>{x.title || host(x.url)}</strong><span>{x.url.replace(/^https?:\/\/(www\.)?/, '')}</span></button><Age at={x.at} />
+      <button className="link-main" {...drag({ kind: 'url', projectId, url: x.url, title: x.title })} onClick={(e) => openUrl(projectId, x.url, x.title, { side: mod(e) })} title={x.url}><strong>{x.title || host(x.url)}</strong><span>{x.url.replace(/^https?:\/\/(www\.)?/, '')}</span></button><Age at={x.at} />
       <IconButton n="dots" label={t('common.moreAbout', { name: x.title || host(x.url) })} onClick={(e) => showMenu(e, clean([{ label: t('project.openExternal'), run: () => void openOutside(projectId, x.url) }, { label: t('project.copyAddress'), run: () => copyText(x.url, t('project.addressCopied')) }, { label: t('project.giveAgentMenu'), run: () => showDialog({ kind: 'give', projectId, what: x.title || host(x.url), text: x.url }) }, !!x.sessionId && { label: t('project.linkSession'), run: () => openSession(x.sessionId!) }, null, work && { label: t('project.edit'), run: () => showDialog({ kind: 'link', projectId, id: x.id }) }, work && { label: t('project.remove'), run: () => { api.removeLink(x.id); removed(x.id, t('project.linkRemoved')); } }]))} /></li>);
   return (
     <>
@@ -185,8 +187,8 @@ function Contacts({ projectId }: { projectId: string }) {
 function Meetings({ projectId }: { projectId: string }) {
   const { state: s } = useStore();
   const list = s.meetings.filter((x) => x.projectId === projectId);
-  const r = rightsOf(projectId), add = r.may && <>{!r.far && <Button icon="links" onClick={() => void api.linkMeeting(projectId).then((m) => { if (m) openMeeting(m); })}>{t('project.meetingLink')}</Button>}<Button kind="main" icon="meetings" onClick={() => openRecorder(projectId)}>{t('project.meetingRecord')}</Button></>;
-  if (!list.length) return <Empty title={t('project.meetingsEmpty')} action={add && <div className="actions">{add}</div>}>{r.may && t('project.meetingsEmptyText')}</Empty>;
+  const r = rightsOf(projectId), add = r.may && (canRecord() || !r.far) && <>{!r.far && <Button icon="links" onClick={() => void api.linkMeeting(projectId).then((m) => { if (m) openMeeting(m); })}>{t(canRecord() ? 'project.meetingLink' : 'project.meetingLinkOnly')}</Button>}{canRecord() && <Button kind="main" icon="meetings" onClick={() => openRecorder(projectId)}>{t('project.meetingRecord')}</Button>}</>;
+  if (!list.length) return <Empty title={t('project.meetingsEmpty')} action={add && <div className="actions">{add}</div>}>{r.may && (canRecord() ? t('project.meetingsEmptyText') : r.far ? t('project.meetingsEmptyFar', { name: r.pc }) : t('project.meetingsEmptyLink'))}</Empty>;
   return (
     <>
       {add && <div className="bar"><span className="grow" />{add}</div>}

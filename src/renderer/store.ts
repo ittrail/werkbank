@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import type { Period, Step } from '../shared/verbrauch';
 import type { Api } from '../shared/api';
 import { getLang, pickLang, setLang, t, tx, type Msg } from '../shared/i18n';
 import type { Session, State } from '../shared/types';
@@ -10,7 +11,7 @@ export const isDemo = !(window as any).werkbank;
 /** Adresse eines Bildes: aus dem Dateizugriff der App, in der Browser-Vorschau gezeichnet. */
 export const wb = (path: string): string => (isDemo ? demoPicture(path) : `wb://${path}`);
 
-export type Section = 'agents' | 'assets' | 'apps' | 'sitebin' | 'links' | 'contacts' | 'meetings';
+export type Section = 'agents' | 'assets' | 'apps' | 'sitebin' | 'links' | 'contacts' | 'meetings' | 'plans';
 
 export type DialogState =
   | { kind: 'newAgent'; projectId: string; prompt?: string; cwd?: string }
@@ -25,10 +26,12 @@ export type DialogState =
   | { kind: 'site'; projectId: string; id?: string }
   | { kind: 'link'; projectId: string; id?: string }
   | { kind: 'contact'; projectId: string; id?: string }
+  | { kind: 'plan'; projectId: string; id?: string; prompt?: string }
   | { kind: 'move'; sessionId: string }
   | { kind: 'takeOver'; sessionId: string; prompt?: string }
   | null;
 
+export interface Spot { /** wie bei history() */ before: number; at: number; /** Wonach gesucht wurde */ q: string }
 export interface MenuItem { label: string; run: () => void; danger?: boolean; hint?: string; checked?: boolean }
 export interface Toast { id: number; kind: 'info' | 'error'; text: string; action?: { label: string; run: () => void } }
 
@@ -54,13 +57,17 @@ interface Ui {
   /** Abgeschickt, aber das Terminal gibt es noch nicht */
   starting: Record<string, boolean>;
   active: { sessionId?: string; projectId?: string; section?: Section };
+  /** Je Sitzung die frühere Stelle, die jemand über die Suche geöffnet hat, statt Terminal oder Ende des Verlaufs */
+  spots: Record<string, Spot | undefined>;
+  /** Was man auf der Seite „Verbrauch“ zuletzt gewählt hat */
+  usage: { period: Period; step?: Step; free?: [number, number]; peer?: string; by: 'projects' | 'sessions' | 'models' | 'bars' };
 }
 
 const KEY = 'werkbank-ui';
 const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })();
 export let ui: Ui = {
-  sidebar: 332, sidebarOpen: true, open: {}, mru: [], onlyLive: false, drafts: {}, introDone: false, ...saved,
-  dialog: null, palette: false, menu: null, find: null, dropHint: '', toasts: [], previews: {}, pending: {}, starting: {}, active: {},
+  sidebar: 332, sidebarOpen: true, open: {}, mru: [], onlyLive: false, drafts: {}, introDone: false, usage: { period: 'heute', by: 'projects' }, ...saved,
+  dialog: null, palette: false, menu: null, find: null, dropHint: '', toasts: [], previews: {}, pending: {}, starting: {}, active: {}, spots: {},
 };
 export let state: State;
 
@@ -70,8 +77,8 @@ const notify = () => { version++; for (const f of subs) f(); };
 
 export function setUi(p: Partial<Ui>): void {
   ui = { ...ui, ...p };
-  const { sidebar, sidebarOpen, open, mru, onlyLive, drafts, introDone } = ui;
-  localStorage.setItem(KEY, JSON.stringify({ sidebar, sidebarOpen, open, mru, onlyLive, drafts, introDone }));
+  const { sidebar, sidebarOpen, open, mru, onlyLive, drafts, introDone, usage } = ui;
+  localStorage.setItem(KEY, JSON.stringify({ sidebar, sidebarOpen, open, mru, onlyLive, drafts, introDone, usage }));
   notify();
 }
 export function setState(p: Partial<State>): void {

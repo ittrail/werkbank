@@ -1,13 +1,15 @@
 import { useMemo, useRef } from 'react';
 import { t, type Key } from '../shared/i18n';
 import type { Project, Session, State } from '../shared/types';
-import { Age, arrowNav, IconButton, StatusIcon, Token } from './bits';
+import { Age, arrowNav, IconButton, Kbd, StatusIcon, Token } from './bits';
 import { Icon } from './icons';
 import { peerLabel, PeerName } from './RemotePane';
 import { api, needsYou, setUi, showDialog, showMenu, useStore, type Section } from './store';
 import { openAsset, openHome, openMeeting, openOutside, openProject, openRecorder, openSession, openShell, openUrl } from './dock-api';
 import { assetMenu, clean, giveMeeting, projectMenu, sessionMenu, toggleOpen } from './menus';
-import { host, keys, statusText, waitingText } from './format';
+import { host, statusText, waitingText, when, withKeys } from './format';
+import { keysOf } from '../shared/tasten';
+import { canRecord } from './system';
 import { drag, type Item } from './drag';
 import { rightsOf } from './rights';
 
@@ -15,7 +17,7 @@ import { rightsOf } from './rights';
 const section = (id: Section, add?: Key) => ({ id, add, get label(): string { return t(`common.${id}`); } });
 export const SECTIONS = [
   section('agents', 'sidebar.addAgent'), section('assets', 'sidebar.addAsset'), section('apps'), section('sitebin', 'sidebar.addSite'),
-  section('links', 'sidebar.addLink'), section('contacts', 'sidebar.addContact'), section('meetings', 'sidebar.addMeeting'),
+  section('links', 'sidebar.addLink'), section('contacts', 'sidebar.addContact'), section('meetings', 'sidebar.addMeeting'), section('plans', 'plan.addIn'),
 ];
 
 export interface ProjectData { p: Project; sessions: Session[]; count: Record<Section, number> }
@@ -24,12 +26,12 @@ export interface ProjectData { p: Project; sessions: Session[]; count: Record<Se
 export function useProjects(s: State): Map<string, ProjectData> {
   return useMemo(() => {
     const m = new Map<string, ProjectData>();
-    for (const p of s.projects) m.set(p.id, { p, sessions: [], count: { agents: 0, assets: 0, apps: 0, sitebin: 0, links: 0, contacts: 0, meetings: 0 } });
+    for (const p of s.projects) m.set(p.id, { p, sessions: [], count: { agents: 0, assets: 0, apps: 0, sitebin: 0, links: 0, contacts: 0, meetings: 0, plans: 0 } });
     for (const x of s.sessions) { const d = m.get(x.projectId); if (d) { d.sessions.push(x); d.count.agents++; } }
     const add = (list: { projectId: string }[], k: Section) => { for (const x of list) { const d = m.get(x.projectId); if (d) d.count[k]++; } };
-    add(s.assets, 'assets'); add(s.apps, 'apps'); add(s.sitebin, 'sitebin'); add(s.links, 'links'); add(s.contacts, 'contacts'); add(s.meetings, 'meetings');
+    add(s.assets, 'assets'); add(s.apps, 'apps'); add(s.sitebin, 'sitebin'); add(s.links, 'links'); add(s.contacts, 'contacts'); add(s.meetings, 'meetings'); add(s.plans, 'plans');
     return m;
-  }, [s.projects, s.sessions, s.assets, s.apps, s.sitebin, s.links, s.contacts, s.meetings]);
+  }, [s.projects, s.sessions, s.assets, s.apps, s.sitebin, s.links, s.contacts, s.meetings, s.plans]);
 }
 
 export function Sidebar() {
@@ -44,8 +46,8 @@ export function Sidebar() {
   return (
     <nav className="sidebar" aria-label={t('common.projects')} style={{ width: ui.sidebar }} onKeyDown={arrowNav}>
       <div className="side-top">
-        <button className="jump" onClick={() => setUi({ palette: true })}><Icon n="search" /><span>{t('sidebar.jumpTo')}</span><kbd>{keys('ctrl', 'space')}</kbd></button>
-        <IconButton n="board" label={t('sidebar.boardTip')} onClick={openHome} />
+        <button className="jump" onClick={() => setUi({ palette: true })}><Icon n="search" /><span>{t('sidebar.jumpTo')}</span><Kbd k={keysOf('jump')} /></button>
+        <IconButton n="board" {...withKeys('sidebar.boardTip', keysOf('home'))} onClick={openHome} />
       </div>
       <div className="side-scroll">
         {needs.length > 0 && <Needs list={needs} />}
@@ -73,7 +75,7 @@ function Needs({ list }: { list: Session[] }) {
   const { state: s } = useStore();
   return (
     <section className="needs" aria-label={t('common.needsYou')}>
-      <header><h2>{t('common.needsYou')}</h2><span className="count">{list.length}</span><kbd title={t('sidebar.nextTip')}>{keys('ctrl', 'shift', 'space')}</kbd></header>
+      <header><h2>{t('common.needsYou')}</h2><span className="count">{list.length}</span><Kbd k={keysOf('next')} title={t('sidebar.nextTip')} /></header>
       <ul>{list.slice(0, 7).map((x) => (
         <li key={x.id}>
           <button data-row {...drag({ kind: 'session', id: x.id })} title={x.title} onClick={() => openSession(x.id)} onContextMenu={(e) => showMenu(e, sessionMenu(x))}>
@@ -117,7 +119,7 @@ function SectionNode({ d, id, label, add }: { d: ProjectData; id: Section; label
   const { state: s, ui } = useStore();
   const n = d.count[id], pid = d.p.id, r = rightsOf(pid);
   const scripts = id === 'apps' && r.work ? s.scripts.filter((x) => x.projectId === pid) : [];
-  if (id === 'apps' && !n && !scripts.length) return null;
+  if ((id === 'apps' && !n && !scripts.length) || (id === 'plans' && !n)) return null;
   const key = `${pid}/${id}`, isOpen = ui.open[key] ?? id === 'agents';
   const onAdd = (e: React.MouseEvent) => {
     if (id === 'agents') showDialog({ kind: 'newAgent', projectId: pid });
@@ -125,16 +127,21 @@ function SectionNode({ d, id, label, add }: { d: ProjectData; id: Section; label
     else if (id === 'sitebin') showDialog({ kind: 'site', projectId: pid });
     else if (id === 'links') showDialog({ kind: 'link', projectId: pid });
     else if (id === 'contacts') showDialog({ kind: 'contact', projectId: pid });
+    else if (id === 'plans') showDialog({ kind: 'plan', projectId: pid });
+    else if (!canRecord()) link();
     else if (r.far) openRecorder(pid);
-    else showMenu(e, [{ label: t('sidebar.startRecording'), run: () => openRecorder(pid) }, { label: t('sidebar.linkRecording'), run: () => void api.linkMeeting(pid).then((m) => { if (m) openMeeting(m); }) }]);
+    else showMenu(e, [{ label: t('sidebar.startRecording'), run: () => openRecorder(pid) }, { label: t('sidebar.linkRecording'), run: link }]);
   };
+  const link = () => void api.linkMeeting(pid).then((m) => { if (m) openMeeting(m); });
+  // Verknüpfen lässt sich nur ein Ordner auf diesem PC. Wer hier nicht aufnehmen kann, hat bei einem Projekt auf einem anderen also nichts hinzuzufügen
+  const adds = id === 'plans' ? r.plan : id !== 'meetings' ? r.work : r.may && (canRecord() || !r.far);
   const isEmpty = !n && !scripts.length;
   return (
     <li className={`section ${isEmpty ? 'is-empty' : ''}`}>
       <div className={`row sec ${ui.active.projectId === pid && ui.active.section === id && !ui.active.sessionId ? 'current' : ''}`}>
         <button className="twist" aria-label={t(isOpen ? 'sidebar.collapse' : 'sidebar.expand', { name: label })} aria-expanded={isOpen} disabled={isEmpty} onClick={() => toggleOpen(key, isOpen)}><Icon n={isOpen && !isEmpty ? 'down' : 'chevron'} size={12} /></button>
         <button className="main" data-row onClick={() => openProject(pid, id)}><Icon n={id} /><span className="name">{label}</span>{n > 0 && <span className="num">{n}</span>}</button>
-        {add && (id === 'meetings' ? r.may : r.work) && <span className="acts"><IconButton mouseOnly n={id === 'meetings' ? 'meetings' : 'plus'} label={t(add, { project: d.p.name })} onClick={onAdd} /></span>}
+        {add && adds && <span className="acts"><IconButton mouseOnly n={id !== 'meetings' ? 'plus' : canRecord() ? 'meetings' : 'links'} label={t(id === 'meetings' && !canRecord() ? 'sidebar.addMeetingLink' : add, { project: d.p.name })} onClick={onAdd} /></span>}
       </div>
       {isOpen && !isEmpty && <ul className="items"><Items d={d} id={id} /></ul>}
     </li>
@@ -173,6 +180,7 @@ function Items({ d, id }: { d: ProjectData; id: Section }) {
     const l = mine(s.links), top = [...l.filter((x) => x.pinned), ...l.filter((x) => !x.pinned)].slice(0, Math.max(5, l.filter((x) => x.pinned).length));
     return <>{top.map((x) => row(x.id, <Icon n={x.pinned ? 'star' : 'links'} fill={x.pinned} />, x.title || host(x.url), null, () => openUrl(pid, x.url, x.title), undefined, undefined, x.url, { kind: 'url', projectId: pid, url: x.url, title: x.title }))}{rest(l.length, top.length)}</>;
   }
+  if (id === 'plans') return <>{mine(s.plans).map((x) => row(x.id, <Icon n="plans" />, x.title, <span className="by">{x.next ? when(x.next) : t('plan.off')}</span>, () => openProject(pid, 'plans')))}</>;
   if (id === 'contacts') return <>{mine(s.contacts).map((c) => row(c.id, <Icon n="contacts" />, c.name, <span className="by">{c.role || c.company}</span>, () => openProject(pid, 'contacts'), undefined, undefined, undefined, { kind: 'contact', id: c.id }))}</>;
   return <>{mine(s.meetings).slice(0, 6).map((m) => row(m.id, <Icon n={m.audio.length ? 'sound' : m.videos.length ? 'video' : 'camera'} />, m.name, <Age at={m.at} />, () => openMeeting(m.id), (e) => showMenu(e, clean([{ label: t('menus.openBeside'), run: () => openMeeting(m.id, { side: true }) }, r.work && { label: t('menus.giveToAgent'), run: () => void giveMeeting(m.id, m.name, pid) }, !r.far && { label: t('menus.openFolder'), run: () => api.revealMeeting(m.id) }])), undefined, undefined, { kind: 'meeting', id: m.id }))}{rest(d.count.meetings, 6)}</>;
 }

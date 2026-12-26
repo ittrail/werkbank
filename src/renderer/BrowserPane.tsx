@@ -5,8 +5,10 @@ import { Button, IconButton, Token } from './bits';
 import { Icon } from './icons';
 import { api, isDemo, toast, useStore } from './store';
 import { FindBar, type Finder } from './FindBar';
-import { reach, trueUrl } from './dock-api';
+import { reach } from './dock-api';
+import { trueUrl } from '../shared/tunnel';
 import { peerOf } from '../shared/peer';
+import { unixPath } from './format';
 
 /** Breite im Hochformat, zugleich Höhe im Querformat, und die lange Seite */
 const WIDTHS: [number, Key, number, string][] = [[0, 'browser.widthFull', 0, 'wide'], [820, 'browser.widthTablet', 1180, 'tablet'], [390, 'browser.widthPhone', 844, 'phone']];
@@ -68,7 +70,7 @@ export function BrowserPane({ params, api: panel }: IDockviewPanelProps<{ url: s
     };
   }, []);
   const go = (u: string) => { const v = u.trim(); if (!v) return; setTyped(null); tried.current = ''; load(/^[a-z]+:\/\//i.test(v) ? v : /^(localhost|\d+\.\d+)/.test(v) ? `http://${v}` : /\.[a-z]{2,}/i.test(v) ? `https://${v}` : `https://duckduckgo.com/?q=${encodeURIComponent(v)}`); };
-  const page = /^wb:\/\/asset\/(.+)/.exec(url)?.[1], shown = page ? s.assets.find((a) => a.id === decodeURIComponent(page))?.name ?? '' : decodeURI(url.replace(/^file:\/\/\//, '')).replace(/\/$/, '');
+  const page = /^wb:\/\/asset\/(.+)/.exec(url)?.[1], file = unixPath(url), shown = page ? s.assets.find((a) => a.id === decodeURIComponent(page))?.name ?? '' : (file || decodeURI(url.replace(/^file:\/\/\//, ''))).replace(/\/$/, '');
   return (
     <div className="pane browser">
       <div className="pane-head">
@@ -84,7 +86,7 @@ export function BrowserPane({ params, api: panel }: IDockviewPanelProps<{ url: s
         <IconButton className="rotate" n="rotate" label={t(!width ? 'browser.turnFirst' : wide ? 'browser.toPortrait' : 'browser.toLandscape')} disabled={!width} onClick={() => setWide(!wide)} />
         {!/^(file|wb):/.test(params.url) && <IconButton n="star" label={t('browser.saveLink')} onClick={() => { api.saveLink({ projectId: params.projectId, url, title: panel.title ?? '' }); toast(t('browser.linkSaved')); }} />}
         <IconButton n="terminal" label={t('browser.devTools')} onClick={() => wv.current?.openDevTools()} />
-        <IconButton n="external" label={t('browser.external')} onClick={() => (url.startsWith('file:') ? api.revealPath(shown.replace(/\//g, '\\')) : api.openExternal(peerOf(params.projectId) ? wv.current?.getURL() ?? '' : url))} />
+        <IconButton n="external" label={t('browser.external')} onClick={() => (url.startsWith('file:') ? api.revealPath(file || shown.replace(/\//g, '\\')) : api.openExternal(peerOf(params.projectId) ? wv.current?.getURL() ?? '' : url))} />
       </div>
       <div className={`web-stage ${turned ? 'turned' : ''}`} ref={stage}>
         <FindBar id={panel.id} finder={finder} />

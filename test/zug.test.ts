@@ -133,16 +133,18 @@ test('Der Proxy ist kurz weg: Solange jemand wartet, kommt der nächste Versuch 
   const { WebSocketServer } = await import('ws');
   for (const wanted of [true, false]) {
     stop();
-    const calls: number[] = [], server = net.createServer((c) => { calls.push(Date.now()); c.destroy(); }), ws = new WebSocketServer({ noServer: true });
+    const calls: number[] = [], server = net.createServer((c) => c.destroy()), ws = new WebSocketServer({ noServer: true });
     // Einmal anmelden, dann ist er weg: Ohne eine Anmeldung vorher gäbe es nichts, woran sich die Eile messen ließe
     const first = (await import('node:http')).createServer().on('upgrade', (q, s, h) => ws.handleUpgrade(q, s, h, (c) => { c.on('message', () => c.send('{"t":"willkommen"}')); c.send(JSON.stringify({ t: 'frage', v: 1, nonce: 'n'.repeat(43) })); }));
     await new Promise<void>((r) => first.listen(0, '127.0.0.1', () => r()));
-    const { port } = first.address() as AddressInfo;
-    cleanup.push(() => { relay.close(); first.close(); first.closeAllConnections(); server.close(); ws.close(); });
+    const { port } = first.address() as AddressInfo, dial = net.connect;
+    // Gezählt wird beim Wählen: Angenommen wird erst ein paar gestellte Zehntel später, je nachdem, wie viel der Rechner sonst zu tun hat
+    Object.assign(net, { connect: (...a: Parameters<typeof dial>) => { calls.push(Date.now()); return dial(...a); } });
+    cleanup.push(() => { Object.assign(net, { connect: dial }); relay.close(); first.close(); first.closeAllConnections(); server.close(); ws.close(); });
     const relay = createRelay(`http://127.0.0.1:${port}`, createIdentity(), { status() {}, line() {}, presence() {}, removed: () => true, wanted: () => wanted });
     for (let i = 0; relay.status !== 'verbunden'; i++) { assert.ok(i < 2000, 'nicht angemeldet'); await rest(2); }
     await new Promise<void>((r) => { first.close(() => server.listen(port, '127.0.0.1', () => r())); for (const c of ws.clients) c.terminate(); first.closeAllConnections(); });
-    const from = Date.now();
+    const from = Date.now(); calls.length = 0;
     while (Date.now() < from + 100_000) { tick(100); await rest(2); }
     const gaps = calls.slice(1).map((t, i) => t - calls[i]), most = Math.max(...gaps), least = Math.min(...gaps);
     console.log(`${wanted ? 'jemand wartet' : 'niemand wartet'}: ${calls.length} Versuche in 100 s, Abstand ${least} bis ${most} ms`);

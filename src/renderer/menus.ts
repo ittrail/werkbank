@@ -1,4 +1,4 @@
-import { t } from '../shared/i18n';
+import { t, tx } from '../shared/i18n';
 import type { Asset, Project, Session } from '../shared/types';
 import { api, removed, setUi, showDialog, toast, ui, type MenuItem } from './store';
 import { openAsset, openProject, openSession, openShell, park, startAgent, wake } from './dock-api';
@@ -15,12 +15,13 @@ export function clean(items: (MenuItem | null | false)[]): (MenuItem | null)[] {
 }
 
 export function sessionMenu(s: Session): (MenuItem | null)[] {
-  const here = s.live?.where === 'hier', extern = s.live?.where === 'extern', { far, work } = rightsOf(s.id);
+  const here = s.live?.where === 'hier', extern = s.live?.where === 'extern', { far, work, plan } = rightsOf(s.id);
   return clean([
     { label: t('menus.openBeside'), run: () => openSession(s.id, { side: true }) },
     work && !s.live && { label: t('menus.wake'), run: () => { openSession(s.id); void wake(s.id); } },
     work && here && { label: t('menus.park'), run: () => void park([s.id]) },
     work && extern && { label: t('menus.bringHere'), run: () => showDialog({ kind: 'takeOver', sessionId: s.id }) },
+    plan && !!s.limit && { label: t('plan.goOnMenu'), checked: !!s.limit.again, run: () => void api.setGoOn(s.id, !s.limit?.again).then((r) => { if (!r.ok) toast(tx(r.error), 'error'); }) },
     work && { label: t('menus.keepAwake'), checked: s.keep, run: () => api.setKeep(s.id, !s.keep) },
     null,
     work && { label: t('menus.agentSameFolder'), run: () => void startAgent(s.projectId, s.cwd) },
@@ -36,10 +37,11 @@ export function sessionMenu(s: Session): (MenuItem | null)[] {
 }
 
 export function projectMenu(p: Project): (MenuItem | null)[] {
-  const { far, work } = rightsOf(p.id);
+  const { far, work, plan } = rightsOf(p.id);
   return clean([
     work && { label: t('menus.newAgent'), run: () => showDialog({ kind: 'newAgent', projectId: p.id }) },
     work && { label: t(isUnix(p.root) ? 'menus.openShellUnix' : 'menus.openShell'), run: () => void openShell(p.id, p.root) },
+    plan && { label: t('plan.addMenu'), run: () => showDialog({ kind: 'plan', projectId: p.id }) },
     { label: t('menus.openProject'), run: () => openProject(p.id) },
     !far && { label: t('menus.showFolder'), run: () => api.revealPath(p.root) },
     null,

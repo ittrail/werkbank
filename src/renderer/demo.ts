@@ -1,15 +1,21 @@
 /** Erfundene Daten, damit sich die Oberfläche ohne Electron im Browser öffnen und prüfen lässt. Kein echter Kunde, keine echte Sitzung. */
 import type { Api, TermInfo } from '../shared/api';
-import type { Asset, Contact, History, Link, Meeting, Pairing, PeerInfo, Project, RemoteState, RunningApp, Session, ShareRule, SitebinSite, State, Turn } from '../shared/types';
-import { peerKey, peerOf, withPeer } from '../shared/peer';
+import type { AnswerHit, Asset, Contact, History, Link, Meeting, Pairing, PeerInfo, Plan, Project, RemoteState, RunningApp, Session, ShareRule, SitebinSite, State, Tokens, Turn, Usage } from '../shared/types';
+import { peerKey, peerOf, systemOf, withPeer } from '../shared/peer';
+import { byNext, nextRun, planProblem } from '../shared/plan';
+import { excerpt, fold, MOST, rank, wordsOf } from '../shared/suche';
 
 /** ?lang=en zeigt auch die Beispieldaten englisch, damit Bildschirmfotos aus einem Guss sind. Kennungen bleiben gleich. */
 const query = new URLSearchParams(location.search), wish = query.get('lang') as State['settings']['language'] | null;
 const english = (wish ?? navigator.language).startsWith('en'), l = (de: string, en: string): string => (english ? en : de);
 
 const now = Date.now(), min = 60_000, h = 60 * min, day = 24 * h;
+/** ?system=darwin|linux zeigt die Oberfläche, wie sie dort aussieht, samt Pfaden. Die Kennungen der Projekte bleiben überall dieselben, sonst fände sie die Vorschau nicht. */
+const system = systemOf(query.get('system')), unix = system !== 'win32', home = system === 'darwin' ? l('/Users/eva', '/Users/eve') : unix ? l('/home/eva', '/home/eve') : l('C:\\Users\\du', 'C:\\Users\\you');
 const slug = (name: string): string => `C:\\Projects\\${name.toLowerCase().replace(/ /g, '-').replace(/ä/g, 'ae').replace(/ü/g, 'ue').replace(/ö/g, 'oe').replace(/ß/g, 'ss')}`;
-const P = (de: string, en: string, hue: number, mark: string, ago: number, extra: Partial<Project> = {}): Project => ({ id: slug(de).toLowerCase(), name: l(de, en), root: slug(l(de, en)), dirs: [], hue, mark, pinned: false, hidden: false, lastActivity: now - ago, ...extra });
+const rootOf = (dir: string): string => (unix ? dir.replace('C:\\Projects\\', `${home}/${system === 'darwin' ? l('Projekte', 'Projects') : l('projekte', 'projects')}/`) : dir);
+const sub = (dir: string, ...names: string[]): string => [dir, ...names].join(dir.startsWith('/') ? '/' : '\\');
+const P = (de: string, en: string, hue: number, mark: string, ago: number, extra: Partial<Project> = {}): Project => ({ id: slug(de).toLowerCase(), name: l(de, en), root: rootOf(slug(l(de, en))), dirs: [], hue, mark, pinned: false, hidden: false, lastActivity: now - ago, ...extra });
 const projects = [
   P('Seilbahn Leitstand', 'Cable Car Control', 7, l('SL', 'CC'), 2 * min, { pinned: true }), P('Postkorb', 'Mailroom', 0, l('PK', 'MR'), 4 * min), P('Tischlerei Moser', 'Moser Joinery', 1, l('TM', 'MJ'), 26 * min), P('Physio Pläne', 'Physio Plans', 10, 'PP', 70 * min), P('Lagerwaage', 'Warehouse Scale', 5, l('LW', 'WS'), 3 * h),
   P('Wetterstation', 'Weather Station', 6, l('WS', 'WE'), 8 * h), P('Rezeptbuch', 'Recipe Book', 9, 'RB', 20 * h), P('Kassa Terminal', 'Till Terminal', 11, l('KT', 'TT'), 26 * h), P('Vereinsheft', 'Club Magazine', 8, l('VH', 'CM'), 2 * day), P('Brunnenpegel', 'Well Gauge', 4, l('BP', 'WG'), 3 * day), P('Hausbuch', 'House Ledger', 2, l('HB', 'HL'), 6 * day), P('Almkarte', 'Pasture Map', 3, l('AK', 'PM'), 9 * day),
@@ -19,7 +25,7 @@ const projects = [
 const scene = query.get('remote') ?? '';
 const peerId = (c: string): string => c.repeat(52);
 const OFFICE = peerId('b'), ANNA = peerId('a'), NORA = peerId('n'), HALL = peerId('h'), OLD = peerId('t');
-const FAR = (peer: string, p: Project, extra: Partial<Project>): Project => ({ ...p, id: withPeer(peerKey(peer), p.id), peer, ...extra });
+const FAR = (peer: string, p: Project, extra: Partial<Project>): Project => ({ ...p, id: withPeer(peerKey(peer), p.id), root: slug(p.name), peer, ...extra }); // die anderen PCs laufen unter Windows
 if (scene !== 'leer') projects.push(
   FAR(OFFICE, P('Fuhrpark', 'Vehicle Fleet', 3, l('FP', 'VF'), 9 * min), { level: 'arbeiten', ...(scene === 'server' ? { root: l('/srv/fuhrpark', '/srv/vehicle-fleet') } : {}) }), // server: ein Dienst unter Linux statt eines PCs
   FAR(ANNA, P('Weinkeller', 'Wine Cellar', 9, l('WK', 'WC'), 31 * h), { level: 'lesen', offline: true }),
@@ -29,8 +35,8 @@ let sn = 0;
 const S = (p: number, title: string, ago: number, lastPrompt: string, o: Partial<Session> = {}): Session => ({ id: projects[p].peer ? withPeer(peerKey(projects[p].peer!), `demo-${++sn}`) : `demo-${++sn}`, projectId: id(p), cwd: projects[p].root, title, icon: '✳', lastPrompt, lastActivity: now - ago, createdAt: now - ago - 5 * h, keep: false, ...o });
 const live = (status: 'busy' | 'idle' | 'waiting' | 'shell', memMB: number, where: 'hier' | 'extern' = 'extern', waitingFor?: string) => ({ live: { pid: 4000 + sn, status, where, memMB, waitingFor, startedAt: now - 9 * h, statusAt: now - 4 * min } });
 const sessions: Session[] = [
-  S(0, l('Störmeldungen nach Stütze gruppieren', 'Group alarms by tower'), 2 * min, l('gruppier die störmeldungen nach stütze und zeig pro stütze nur die letzte', 'group the alarms by tower and only show the latest one per tower'), { ...live('busy', 412, 'hier'), icon: '◐', ptyId: 'demo-pty', cwd: projects[0].root + '\\server' }),
-  S(0, l('Schichtübergabe als PDF', 'Shift handover as PDF'), 11 * min, l('soll ich die unterschrift digital oder als feld zum ausdrucken machen?', 'should the signature be digital or a box on the printout?'), { ...live('waiting', 388, 'extern', 'permission prompt'), attention: { reason: 'waiting', at: now - 11 * min }, cwd: projects[0].root + '\\bericht' }),
+  S(0, l('Störmeldungen nach Stütze gruppieren', 'Group alarms by tower'), 2 * min, l('gruppier die störmeldungen nach stütze und zeig pro stütze nur die letzte', 'group the alarms by tower and only show the latest one per tower'), { ...live('busy', 412, 'hier'), icon: '◐', ptyId: 'demo-pty', cwd: sub(projects[0].root, 'server') }),
+  S(0, l('Schichtübergabe als PDF', 'Shift handover as PDF'), 11 * min, l('soll ich die unterschrift digital oder als feld zum ausdrucken machen?', 'should the signature be digital or a box on the printout?'), { ...live('waiting', 388, 'extern', 'permission prompt'), attention: { reason: 'waiting', at: now - 11 * min }, cwd: sub(projects[0].root, 'bericht') }),
   S(0, l('Windmesser anbinden', 'Connect the wind gauge'), 3 * h, l('der sensor liefert m/s, die anzeige braucht km/h', 'the sensor sends m/s, the display needs km/h'), live('idle', 356)),
   S(0, l('Rechte für Betriebsleiter', 'Permissions for the site manager'), 2 * day, l('betriebsleiter dürfen quittieren, maschinisten nur lesen', 'managers may acknowledge, operators can only read')),
   S(0, l('Kartenansicht der Trasse', 'Map view of the line'), 4 * day, l('nimm die gpx von der vermessung als grundlage', 'use the gpx from the survey as a base')),
@@ -59,7 +65,7 @@ const sessions: Session[] = [
 ];
 /** Kennung, wie sie bei Projekten auf einem anderen PC ankommt */
 const at = (p: number, ident: string): string => (projects[p].peer ? withPeer(peerKey(projects[p].peer!), ident) : ident);
-const A = (n: number, p: number, name: string, kind: Asset['kind'], by: Asset['by'], ago: number, size = 48_000): Asset => ({ id: at(p, `d${n}`), projectId: id(p), name, path: `${projects[p].root}\\${name}`, kind, by, at: now - ago, size });
+const A = (n: number, p: number, name: string, kind: Asset['kind'], by: Asset['by'], ago: number, size = 48_000): Asset => ({ id: at(p, `d${n}`), projectId: id(p), name, path: sub(projects[p].root, name), kind, by, at: now - ago, size });
 const assets = [
   A(1, 0, l('Leitstand Entwurf 3.png', 'Control room draft 3.png'), 'image', 'claude', 20 * min, 412_000), A(2, 0, l('Foto Stütze 4.jpg', 'Photo tower 4.jpg'), 'image', 'du', 2 * h, 2_310_000), A(3, 0, l('Trasse mit Höhenprofil.png', 'Line with elevation.png'), 'image', 'claude', 6 * h, 280_000), A(4, 0, l('Schaltschrank innen.jpg', 'Inside the switch cabinet.jpg'), 'image', 'du', 27 * h, 3_100_000),
   A(5, 0, l('Schichtprotokoll Vorlage.pdf', 'Shift log template.pdf'), 'pdf', 'du', 29 * h, 96_000), A(6, 0, l('Anbindung Windmesser.md', 'Connecting the wind gauge.md'), 'markdown', 'claude', 3 * h, 7_400), A(7, 0, l('Störcodes.csv', 'Fault codes.csv'), 'table', 'du', 3 * day, 18_200), A(8, 0, l('Übergabe Betriebsleiter.docx', 'Handover site manager.docx'), 'office', 'claude', 4 * day, 61_000),
@@ -73,7 +79,7 @@ const sitebin = [W(1, 0, l('Leitstand Klickmuster', 'Control room click dummy'),
 const contacts: Contact[] = [
   { id: 'c1', projectId: id(0), name: 'Katharina Beispiel', role: l('Betriebsleitung', 'Site manager'), company: l('Bergbahn Musterkogel', 'Samplepeak Cableways'), email: 'k.beispiel@example.org', phone: '+43 1 000 00 10', note: l('Entscheidet über den Funktionsumfang. Am besten vor 9 Uhr anrufen.', 'Decides on the scope. Best to call before 9 am.') },
   { id: 'c2', projectId: id(0), name: 'Jonas Muster', role: l('Elektrotechnik', 'Electrical engineering'), company: l('Bergbahn Musterkogel', 'Samplepeak Cableways'), email: 'j.muster@example.org', phone: '', note: l('Kennt jede Stütze und hat die Störcodes geliefert.', 'Knows every tower and supplied the fault codes.') }];
-const apps: RunningApp[] = [{ id: 'a1', projectId: id(0), port: 5173, url: 'http://localhost:5173/', title: l('Leitstand', 'Control room'), process: 'node.exe', pid: 1, sessionId: 'demo-1' }, { id: 'a2', projectId: id(2), port: 4321, url: 'http://localhost:4321/', title: l('Tischlerei Moser', 'Moser Joinery'), process: 'node.exe', pid: 2 }];
+const apps: RunningApp[] = [{ id: 'a1', projectId: id(0), port: 5173, url: 'http://localhost:5173/', title: l('Leitstand', 'Control room'), process: unix ? 'node' : 'node.exe', pid: 1, sessionId: 'demo-1' }, { id: 'a2', projectId: id(2), port: 4321, url: 'http://localhost:4321/', title: l('Tischlerei Moser', 'Moser Joinery'), process: unix ? 'node' : 'node.exe', pid: 2 }];
 const M = (n: number, p: number, name: string, ago: number, o: Partial<Meeting> = {}): Meeting => ({ id: `m${n}`, projectId: id(p), name, dir: '', at: now - ago, durationS: 2534, audio: [{ kind: 'mic', file: 'mic.mp3', offsetS: 0 }, { kind: 'system', file: 'system.mp3', offsetS: 0.2 }], videos: [{ id: 'v1', file: 'v.mp4', startS: 320, stopS: 1480, width: 1920, height: 1080 }], shots: [{ id: 's1', file: 'shot1.png', annotated: '', t: 412, description: l('Die Quittierung gehört links neben die Meldung, nicht darunter', 'The acknowledgement belongs left of the alarm, not below it') }, { id: 's2', file: 'shot2.png', annotated: '', t: 1210, description: l('Stütze 4 fehlt in der Übersicht', 'Tower 4 is missing from the overview') }], attention: [{ start: 700, end: 790 }, { start: 1800, end: 1870 }], transcript: 't.md', linked: false, ...o });
 const meetings = [M(1, 0, l('Abnahme Leitstand mit Betriebsleitung', 'Control room sign-off with the site manager'), 28 * h), M(2, 0, l('Fehlerbilder Schichtprotokoll', 'Shift log error pictures'), 5 * day, { audio: [], videos: [], attention: [], transcript: '', durationS: 380, shots: [{ id: 's1', file: 'shot1.png', annotated: '', t: 40, description: l('Datum steht doppelt', 'The date appears twice') }] })];
 
@@ -82,11 +88,20 @@ if (crashed) for (const [i, w] of [[3, 'busy'], [5, 'idle'], [6, 'idle']] as con
 if (query.has('viele')) for (const [i, [de, en]] of ([['Obstlager', 'Fruit Store'], ['Bootsverleih', 'Boat Hire'], ['Kinoplakate', 'Cinema Posters'], ['Schlüsselbuch', 'Key Register'], ['Bienenstand', 'Apiary'], ['Turnsaal', 'Gym Bookings'], ['Heizraum', 'Boiler Room'], ['Kursplaner', 'Course Planner'], ['Notenarchiv', 'Sheet Music'], ['Radwerkstatt', 'Bike Workshop'], ['Fotobox', 'Photo Booth'], ['Kräutergarten', 'Herb Garden'], ['Stimmzettel', 'Ballot Paper'], ['Werkzeugausgabe', 'Tool Hire'], ['Schneelast', 'Snow Load'], ['Gästebuch', 'Guest Book'], ['Fundbüro', 'Lost Property'], ['Skipass', 'Ski Pass'], ['Ersatzteile', 'Spare Parts'], ['Parkplatz', 'Car Park'], ['Chorprobe', 'Choir Practice'], ['Holzliste', 'Timber List'], ['Probenplan', 'Rehearsal Plan'], ['Kühlkette', 'Cold Chain'], ['Zeitnehmung', 'Race Timing'], ['Speisekarte', 'Menu Card'], ['Wasserzähler', 'Water Meter'], ['Hüttenbuch', 'Hut Register'], ['Leihräder', 'Rental Bikes'], ['Saatgut', 'Seed Bank'], ['Reisekosten', 'Travel Costs'], ['Stundenplan', 'Timetable'], ['Mietvertrag', 'Tenancy'], ['Schaukasten', 'Notice Board'], ['Blutspende', 'Blood Donation'], ['Tierarzt', 'Vet Practice'], ['Kartoffelernte', 'Potato Harvest'], ['Lichtsteuerung', 'Light Control'], ['Regenradar', 'Rain Radar'], ['Tombola', 'Raffle'], ['Zaunbau', 'Fencing'], ['Umzugsliste', 'Moving List'], ['Flohmarkt', 'Flea Market'], ['Sternwarte', 'Observatory'], ['Kletterhalle', 'Climbing Hall'], ['Druckerei', 'Print Shop']] as const).entries())
   projects.push(P(de, en, (i * 5 + 3) % 12, l(de, en).split(' ').map((w) => w[0]).join('').padEnd(2, l(de, en)[1]).slice(0, 2).toUpperCase(), (i + 2) * 31 * h, { hidden: i > 43 }));
 
+// ?remote=limit: Das Limit ist ausgeschöpft, zwei Sitzungen stehen, und eine davon macht von selbst weiter
+if (scene === 'limit') [11, 12].forEach((n, i) => { const limit = { kind: 'five_hour' as const, at: now - 20 * min, resets: now + 2 * h + 14 * min }; sessions[n] = { ...sessions[n], lastActivity: now - 20 * min, limit: i ? limit : { ...limit, again: limit.resets + 3 * min } }; });
+const Z = (n: number, p: number, title: string, prompt: string, time: string, o: Partial<Plan> = {}): Plan => { const x: Plan = { id: at(p, `z${n}`), projectId: id(p), title, prompt, time, repeat: 'taeglich', days: [], date: '', on: true, next: 0, runs: [], ...o }; return { ...x, next: x.on ? nextRun(x, now) : 0 }; };
+const plans: Plan[] = scene === 'leer' ? [] : [
+  Z(1, 0, l('Störmeldungen der Nacht', 'Last night’s alarms'), l('Fass die Störmeldungen seit gestern 18 Uhr zusammen, je Stütze ein Absatz, und leg das Ergebnis als Markdown in berichte ab.', 'Summarise the alarms since 6 pm yesterday, one paragraph per tower, and save the result as Markdown in reports.'), '06:30', { repeat: 'werktags', runs: [{ at: now - 26 * h, result: 'gestartet', sessionId: 'demo-1' }, { at: now - 50 * h, result: 'ausgelassen', why: { k: 'plan.stillRunning' } }] }),
+  Z(2, 1, l('Abhängigkeiten prüfen', 'Check dependencies'), l('Sieh nach veralteten Paketen, aktualisiere nur Fehlerbehebungen und lass die Tests laufen.', 'Look for outdated packages, update bug fixes only and run the tests.'), '07:00', { repeat: 'woechentlich', days: [1, 4], runs: [{ at: now - 3 * day, result: 'verpasst' }] }),
+  Z(3, 4, l('Waage gegen Prüfgewicht', 'Check the scale against the test weight'), l('Vergleiche die Messwerte der Woche mit dem Prüfgewicht.', 'Compare this week’s readings with the test weight.'), '18:15', { on: false, runs: [{ at: now - 5 * day, result: 'fehlgeschlagen', sessionId: 'demo-17', why: { k: 'plan.trust' } }] }),
+  Z(4, 14, l('Tourenplan für morgen', 'Tours for tomorrow'), l('Schlag die Touren für morgen vor und achte auf die Ruhezeiten.', 'Suggest tomorrow’s tours and respect the rest periods.'), '16:00', { runs: [{ at: now - 21 * h, result: 'gestartet' }] }),
+].sort(byNext);
 const all = (level: ShareRule['level']): ShareRule => ({ projects: 'alle', ids: [], level }), some = (level: ShareRule['level'], ...n: number[]): ShareRule => ({ projects: 'auswahl', ids: n.map(id), level });
 const peers: PeerInfo[] = [
-  { id: OFFICE, name: scene === 'server' ? l('Büro-Server', 'Office server') : l('Büro-PC', 'Office PC'), color: '#6DB8F2', status: scene === 'zustaende' ? 'verbindet' : 'verbunden', since: now - 20 * day, lastSeen: now, proxy: 'https://werkbank-proxy.ittrail.cloud', share: all('arbeiten'), granted: { projects: 'alle', level: 'arbeiten' }, watching: 1 },
+  { id: OFFICE, name: scene === 'server' ? l('Büro-Server', 'Office server') : l('Büro-PC', 'Office PC'), color: '#6DB8F2', status: scene === 'zustaende' ? 'verbindet' : 'verbunden', since: now - 20 * day, lastSeen: now, proxy: 'https://werkbank-proxy.ittrail.cloud', share: all('arbeiten'), granted: { projects: 'alle', level: 'arbeiten', limits: true }, watching: 1, can: ['submit', 'verbrauch', 'antworten', 'plan'] },
   { id: ANNA, name: l('Laptop Anna', "Anna's laptop"), color: '#F59AC0', status: 'offline', since: now - 6 * day, lastSeen: now - 26 * h, proxy: 'https://werkbank-proxy.ittrail.cloud', share: some('lesen', 0, 2, 5), granted: { projects: 'auswahl', level: 'lesen' }, watching: 0 },
-  { id: NORA, name: l('Atelier Nora', "Nora's studio"), color: '#C3A5F5', status: 'verbunden', since: now - 3 * day, lastSeen: now, proxy: 'https://werkbank-proxy.ittrail.cloud', share: { projects: 'keine', ids: [], level: 'lesen' }, granted: { projects: 'auswahl', level: 'lesen' }, watching: 0 },
+  { id: NORA, name: l('Atelier Nora', "Nora's studio"), color: '#C3A5F5', status: 'verbunden', since: now - 3 * day, lastSeen: now, proxy: 'https://werkbank-proxy.ittrail.cloud', share: { projects: 'keine', ids: [], level: 'lesen' }, granted: { projects: 'auswahl', level: 'lesen', limits: true }, watching: 0 },
   ...(scene === 'zustaende' ? [
     { id: peerId('z'), name: l('Werkstatt-PC', 'Workshop PC'), color: '', status: 'offline', saidRemoved: true, since: now - 60 * day, lastSeen: now - 5 * h, proxy: 'https://werkbank-proxy.ittrail.cloud', share: all('lesen'), granted: null, watching: 0 },
     { id: HALL, name: l('Halle 2', 'Workshop 2'), color: '', status: 'versionen', since: now - 40 * day, lastSeen: now - 2 * h, proxy: 'https://proxy.example.org', share: some('arbeiten', 4), granted: null, watching: 0 },
@@ -105,14 +120,27 @@ const pairing: Record<string, Pairing> = {
   warten: { role: 'beigetreten', step: 'warteAufAndere', peerName: l('Werkstatt Lena', "Lena's workshop"), code: '318402', share: some('arbeiten', 0, 1) },
 };
 const remote: RemoteState = {
-  enabled: scene !== 'leer', deviceName: l('Evas PC', "Eva's PC"), deviceId: peerId('e'), proxy: scene === 'link' ? 'https://proxy.example.org' : 'https://werkbank-proxy.ittrail.cloud', proxyCode: scene === 'link' || scene === 'zustaende', proxyStatus: scene === 'leer' ? 'aus' : scene === 'zustaende' ? 'offline' : 'verbunden',
+  enabled: scene !== 'leer', deviceName: system === 'darwin' ? l('Evas Mac', "Eva's Mac") : l('Evas PC', "Eva's PC"), deviceId: peerId('e'), proxy: scene === 'link' ? 'https://proxy.example.org' : 'https://werkbank-proxy.ittrail.cloud', proxyCode: scene === 'link' || scene === 'zustaende', proxyStatus: scene === 'leer' ? 'aus' : scene === 'zustaende' ? 'offline' : 'verbunden',
   ...(scene === 'zustaende' ? { proxyError: l('Dieser PC hat gerade kein Internet.', 'This PC is offline at the moment.') } : {}), peers: scene === 'leer' ? [] : peers, pairing: pairing[scene] ?? null,
 };
-const settings: State['settings'] = { claudePath: l('C:\\Users\\du\\.local\\bin\\claude.exe', 'C:\\Users\\you\\.local\\bin\\claude.exe'), claudeArgs: '--dangerously-skip-permissions', parkAfterMinutes: 30, roots: ['C:\\Projects'], theme: (query.get('theme') as 'auto') ?? 'auto', fontSize: 14, notify: 'symbol', autostart: false, language: wish ?? 'auto', dataDir: l('C:\\Users\\du\\Werkbank', 'C:\\Users\\you\\Werkbank'), recorder: { loopback: '', mic: '', format: 'mp3', aec: true, noise: true, inputLog: false, cursor: true, fps: 10 } };
+const settings: State['settings'] = { claudePath: sub(home, '.local', 'bin', unix ? 'claude' : 'claude.exe'), claudeArgs: '', parkAfterMinutes: 30, roots: [rootOf('C:\\Projects\\').replace(/.$/, '')], theme: (query.get('theme') as 'auto') ?? 'auto', fontSize: 14, notify: 'symbol', autostart: false, language: wish ?? 'auto', dataDir: sub(home, 'Werkbank'), recorder: { loopback: '', mic: '', format: 'mp3', aec: true, noise: true, inputLog: false, cursor: true, fps: 10, neu: query.has('neu') } };
+const accounts: State['accounts'] = scene === 'leer' ? [] : [
+  { id: 'a1'.repeat(8), name: '', plan: 'Max', on: ['', OFFICE], limits: [{ kind: 'five_hour', used: scene === 'limit' ? 100 : 42, resets: now + 2 * h + 14 * min, at: now - min }, { kind: 'seven_day', used: 61, resets: now + 3 * day, at: now - min }] },
+  { id: 'b2'.repeat(8), name: l('Atelier Nora', "Nora's studio"), plan: 'Team', on: [NORA], limits: [{ kind: 'five_hour', used: 86, resets: now + 50 * min, at: now - 4 * min }, { kind: 'seven_day', used: 30, resets: now + 5 * day, at: now - 4 * min }] },
+];
+/** Erfunden, aber jedes Mal gleich: tagsüber viel, nachts nichts, am Wochenende wenig */
+const demoUsage = (peer: string, edges: number[]): Usage => {
+  const first = now - 160 * day, share = peer ? 0.3 : 1, mine = st.projects.filter((p) => (peer ? !!p.peer && peerKey(p.peer) === peerKey(peer) : !p.peer)), sum = (n: number): Tokens => [n, Math.round(n * 0.7), Math.round(n * 0.02), Math.round(n * 150), Math.round(n * 7)];
+  const at = (t: number): number => { const d = new Date(t), x = d.getHours(); return t < first || t > now || x < 7 || x > 21 ? 0 : (d.getDay() % 6 ? 1 : 0.2) * (1 + Math.sin(t / 7e6)) * 210_000 * share; };
+  const bars = edges.slice(1).map((to, i) => { let n = 0; for (let t = edges[i]; t < to; t += h) n += at(t); return Math.round(n); }), all = bars.reduce((a, b) => a + b, 0), part = (i: number, of: number): number => Math.round((all * (of - i) * 2) / (of * (of + 1)));
+  const sess = st.sessions.filter((s) => mine.some((p) => p.id === s.projectId)).slice(0, 20);
+  return { since: first, ready: scene === 'liest' ? 0.4 : 1, bars: bars.map(sum), projects: mine.map((p, i) => ({ id: p.id, name: p.name, sum: sum(part(i, mine.length)) })), sessions: sess.map((s, i) => ({ id: s.id, projectId: s.projectId, title: s.title, sum: sum(Math.round(part(i, sess.length) * 0.8)) })),
+    models: [['claude-opus-5-6', 0.86], ['claude-sonnet-5-6', 0.12], ['claude-haiku-5-5', 0.02]].map(([model, x]) => ({ model: model as string, sum: sum(Math.round(all * (x as number))) })) };
+};
 let st: State = {
-  lostAt: crashed ? now - 14 * h : 0, troubles: [],
-  projects, sessions: [...sessions].sort((a, b) => b.lastActivity - a.lastActivity), assets, links, sitebin, contacts, apps, scripts: [{ projectId: id(0), dir: projects[0].root + '\\web', name: 'dev', command: 'npm run dev' }], meetings, settings, remote, indexing: 1,
-  recorder: { videoReady: true, running: true, recording: false, starting: false, projectId: '', error: '', loopbacks: [l('Lautsprecher (USB) [Loopback]', 'Speakers (USB) [Loopback]'), 'Monitor [Loopback]'], mics: [l('Mikrofon (USB)', 'Microphone (USB)'), l('Kamera', 'Camera')], defaultLoopback: l('Lautsprecher (USB) [Loopback]', 'Speakers (USB) [Loopback]'), defaultMic: l('Mikrofon (USB)', 'Microphone (USB)'), hotkeysBusy: [], dir: '', t: 0, levelSystem: 0, levelMic: 0, attentionSince: null, inputs: { mouse: 0, keyboard: 0, touch: 0 }, regions: [], shots: [], attention: [] },
+  lostAt: crashed ? now - 14 * h : 0, troubles: [], accounts,
+  projects, sessions: [...sessions].sort((a, b) => b.lastActivity - a.lastActivity), assets, links, sitebin, contacts, apps, scripts: [{ projectId: id(0), dir: sub(projects[0].root, 'web'), name: 'dev', command: 'npm run dev' }], meetings, plans, settings, remote, indexing: 1, answersReady: scene === 'liest' ? 0.4 : 1,
+  recorder: { neu: query.has('neu'), videoReady: true, running: true, recording: false, starting: false, projectId: '', error: '', loopbacks: [l('Lautsprecher (USB) [Loopback]', 'Speakers (USB) [Loopback]'), 'Monitor [Loopback]'], mics: [l('Mikrofon (USB)', 'Microphone (USB)'), l('Kamera', 'Camera')], defaultLoopback: l('Lautsprecher (USB) [Loopback]', 'Speakers (USB) [Loopback]'), defaultMic: l('Mikrofon (USB)', 'Microphone (USB)'), hotkeysBusy: [], dir: '', t: 0, levelSystem: 0, levelMic: 0, attentionSince: null, inputs: { mouse: 0, keyboard: 0, touch: 0 }, regions: [], shots: [], attention: [] },
 };
 const turns = (s: Session): Turn[] => [
   { role: 'du', text: l('wir brauchen bei den störmeldungen eine übersicht, die maschinisten verlieren sonst den faden wenn fünf gleichzeitig kommen', 'we need an overview for the alarms, the operators lose track when five come in at once'), at: s.lastActivity - 50 * min },
@@ -126,7 +154,7 @@ const screen = [`${D}> ${R}${sessions[0].lastPrompt}`, '', `${G}●${R} ${l('Ich
 let patch: (p: Partial<State>) => void = () => {};
 const set = (p: Partial<State>): void => { st = { ...st, ...p }; patch(p); };
 const update = <K extends 'sessions' | 'projects' | 'links' | 'contacts' | 'sitebin' | 'assets'>(k: K, ident: string, p: object): void => set({ [k]: (st[k] as { id: string }[]).map((x) => (x.id === ident ? { ...x, ...p } : x)) } as Partial<State>);
-const drop = (k: 'sessions' | 'links' | 'contacts' | 'sitebin' | 'assets', ident: string): void => set({ [k]: (st[k] as { id: string }[]).filter((x) => x.id !== ident) } as Partial<State>);
+const drop = (k: 'sessions' | 'plans' | 'links' | 'contacts' | 'sitebin' | 'assets', ident: string): void => set({ [k]: (st[k] as { id: string }[]).filter((x) => x.id !== ident) } as Partial<State>);
 const net = (p: Partial<RemoteState>): void => set({ remote: { ...st.remote, ...p } });
 let acts: ReturnType<typeof setTimeout>[] = [];
 const stop = (): void => { acts.forEach(clearTimeout); acts = []; };
@@ -139,6 +167,8 @@ const meet = (): void => {
 };
 const play = (ms: number, next: Pairing | null): void => { acts.push(setTimeout(() => { if (!st.remote.pairing) return; if (!next) meet(); net({ pairing: next }); }, ms)); };
 const none = async () => '';
+/** Eigene Zwischenablage; was im Terminal ankäme, sammelt __getippt für test/ui-pruefung.mjs */
+let board = '';
 let sized: Parameters<Api['onTermSize']>[0] = () => {}, named: Parameters<Api['onTermInfo']>[0] = () => {};
 const shell: TermInfo = { id: withPeer(peerKey(OFFICE), 'demo-shell'), kind: 'shell', sessionId: '', projectId: '', name: 'zsh', icon: '', exited: false };
 const known: Partial<Api> = {
@@ -146,14 +176,25 @@ const known: Partial<Api> = {
   terms: async (): Promise<TermInfo[]> => [{ id: 'demo-pty', kind: 'claude', sessionId: 'demo-1', projectId: id(0), name: '', icon: '◐', exited: false }], onTermSize: (f) => { sized = f; }, onTermInfo: (f) => { named = f; },
   // Auf dem anderen PC sitzt jemand davor und bestimmt die Größe
   replay: async (x) => { if (x === shell.id) return 'eva@buero fuhrpark % '; if (peerOf(x)) setTimeout(() => sized({ ptyId: x, cols: 96, rows: 34, mine: false, by: l('Atelier Nora', "Nora's studio") }), 60); return screen; },
-  firstLook: async () => false, windowsBuild: () => 0,
-  history: async (sid): Promise<History> => ({ turns: turns(st.sessions.find((s) => s.id === sid)!), before: 1 }),
+  firstLook: async () => false, windowsBuild: () => 0, system: () => system,
+  history: async (sid, before): Promise<History> => ({ turns: turns(st.sessions.find((s) => s.id === sid)!), before: before ? 0 : 1 }), // eine frühere Seite, dann ist Schluss
+  usage: async (peer, edges) => demoUsage(peer, edges),
   search: async (q) => st.sessions.filter((s) => q.toLowerCase().split(' ').every((w) => s.lastPrompt.toLowerCase().includes(w))).map((s) => ({ sessionId: s.id, text: s.lastPrompt, at: s.lastActivity })),
+  // before zeigt hier immer auf denselben Verlauf: Die Vorschau hat je Sitzung nur einen
+  searchAnswers: async (q) => st.sessions.flatMap((s): AnswerHit[] => turns(s).flatMap((x) => { const text = x.role === 'claude' ? excerpt(x.text, q) : undefined; return text === undefined ? [] : [{ sessionId: s.id, text, at: x.at, before: 1, ...(fold(x.text).includes(fold(q)) && wordsOf(q).length > 1 ? { exact: true as const } : {}) }]; })).sort((a, b) => rank(b) - rank(a)).slice(0, MOST),
   openSession: async () => ({ ok: false, error: l('In der Vorschau startet keine Sitzung.', 'The preview does not start sessions.') }), newSession: async () => ({ ok: false, error: l('In der Vorschau startet keine Sitzung.', 'The preview does not start sessions.') }), openShell: async ({ projectId }) => { if (scene !== 'server' || !peerOf(projectId)) return { ok: false, error: l('In der Vorschau startet kein Terminal.', 'The preview does not start terminals.') }; setTimeout(() => named({ ...shell, projectId }), 60); return { ok: true, ptyId: shell.id }; },
   park: async (l) => { for (const x of l) update('sessions', x, { live: undefined, attention: undefined, icon: '✳' }); return l.length; },
   endExternal: async (l) => { for (const x of l) update('sessions', x, { live: undefined, attention: undefined, icon: '✳' }); return l; },
   seen: (x) => update('sessions', x, { attention: undefined }), setKeep: (x, keep) => update('sessions', x, { keep }), moveSession: (x, projectId) => update('sessions', x, { projectId }), hideSession: (x) => drop('sessions', x),
-  updateProject: (x, p) => update('projects', x, p), createProject: async () => id(0), cwds: async (x) => { const r = st.projects.find((p) => p.id === x)!.root; return [r, r + '\\server', r + '\\web', r + '\\bericht']; },
+  setGoOn: async (x, on) => { const s = st.sessions.find((v) => v.id === x); if (!s?.limit) return { ok: false, error: { k: 'plan.notStopped' } }; const { again: _a, ...limit } = s.limit; update('sessions', x, { limit: on ? { ...limit, again: Math.max(Date.now(), limit.resets) + 3 * min } : limit }); return { ok: true }; },
+  savePlan: async (p) => {
+    const error = planProblem(p), old = st.plans.find((x) => x.id === p.id), x: Plan = { ...p, id: p.id ?? 'z' + Date.now(), title: p.title.trim() || p.prompt.trim().split('\n')[0].slice(0, 100), days: p.days ?? [], date: p.date ?? '', runs: old?.runs ?? [], next: 0 };
+    if (error) return { ok: false, error };
+    set({ plans: [...st.plans.filter((v) => v.id !== x.id), { ...x, next: x.on ? nextRun(x, Date.now()) : 0 }].sort(byNext) }); return { ok: true, id: x.id };
+  },
+  setPlan: async (x, on) => { const p = st.plans.find((v) => v.id === x), next = p && on ? nextRun(p, Date.now()) : 0; if (!p || (on && !next)) return { ok: false, error: { k: p ? 'plan.past' : 'plan.gone' } }; set({ plans: st.plans.map((v) => (v === p ? { ...p, on, next } : v)).sort(byNext) }); return { ok: true }; },
+  removePlan: (x) => drop('plans', x),
+  updateProject: (x, p) => update('projects', x, p), createProject: async () => id(0), cwds: async (x) => { const r = st.projects.find((p) => p.id === x)!.root; return [r, sub(r, 'server'), sub(r, 'web'), sub(r, 'bericht')]; },
   pickAssets: async () => 0, addAssets: async () => [], assetText: async () => turns(sessions[0])[1].text, assetFile: async (x, to) => { const a = st.assets.find((v) => v.id === x); if (!a) return ''; if (to === undefined || peerOf(to) === peerOf(x)) return a.path; await new Promise((ok) => setTimeout(ok, 1600)); return `C:\\Users\\buero\\Werkbank\\Assets\\${a.name}`; }, hideAsset: (x) => drop('assets', x),
   pinLink: (x, pinned) => update('links', x, { pinned }), removeLink: (x) => drop('links', x), removeSite: (x) => drop('sitebin', x), sitePassword: async () => 'nur-ein-beispiel', copySitePassword: async () => true, unlockSite: async () => false, removeContact: (x) => drop('contacts', x),
   saveContact: (c) => set({ contacts: [...st.contacts.filter((x) => x.id !== c.id), { ...c, id: c.id || 'c' + Date.now() }] }),
@@ -168,7 +209,7 @@ const known: Partial<Api> = {
   localUrl: async (_p, url) => url, folders: async (to, dir) => { const at = dir || (to.projectId ? st.projects.find((p) => p.id === to.projectId)?.root ?? '' : ''), sub = !at ? ['C:\\', 'D:\\'] : at === 'C:\\' ? ['Daten', 'Projects', 'Users'] : at.endsWith('Projects') ? ['drehbank', 'fuhrpark', 'lohnzettel', 'pausenplan'] : !!to.projectId && st.projects.find((p) => p.id === to.projectId)?.root === at ? ['belege', 'karten', 'server', 'web'] : [], up = at.replace(/\\[^\\]+$/, ''); return { dir: at, parent: at.length < 4 ? '' : up.length < 3 ? up + '\\' : up, dirs: sub.map((x) => (at ? `${at.replace(/\\$/, '')}\\${x}` : x)) }; },
   recorderStart: (projectId) => set({ recorder: { ...st.recorder, recording: true, projectId, t: 754, levelMic: 0.4, levelSystem: 0.62, attentionSince: 731, regions: [{ uid: 1, rect: [0, 0, 1280, 720], state: 'rec', startS: 60 }], shots: [{ id: 's1', t: 412, description: l('Quittierung gehört nach links', 'Acknowledgement belongs on the left'), marks: 2 }], attention: [{ start: 300, end: 340 }, { start: 731, end: null }] } }),
   recorderCmd: (c) => { if (c === 'stop') set({ recorder: { ...st.recorder, recording: false, regions: [], shots: [], attention: [], attentionSince: null } }); },
-  saveSettings: (p) => set({ settings: { ...st.settings, ...p } }), loadLayout: async () => null, clipboardText: none, pasteImage: none, pickFolder: none, linkMeeting: none, revealPath: (x) => { if (peerOf(x)) throw new Error('Pfad von drüben'); }, meetingProtocol: async () => 'C:\\Users\\du\\Werkbank\\PROTOKOLL.md', pathOf: () => '',
+  saveSettings: (p) => set({ settings: { ...st.settings, ...p } }), loadLayout: async () => null, copy: (text) => { board = text; }, clipboardText: async () => board, write: (_id, data) => { ((window as any).__getippt ??= []).push(data); }, pasteImage: none, pickFolder: none, linkMeeting: none, revealPath: (x) => { if (peerOf(x)) throw new Error('Pfad von drüben'); }, meetingProtocol: async () => (unix ? sub(home, 'Werkbank', 'PROTOKOLL.md') : 'C:\\Users\\du\\Werkbank\\PROTOKOLL.md'), pathOf: () => '',
 };
 /** Was hier fehlt, tut in der Vorschau einfach nichts. */
 export const demoApi = new Proxy(known, { get: (o, k) => (o as Record<string | symbol, unknown>)[k] ?? (() => undefined) }) as Api;

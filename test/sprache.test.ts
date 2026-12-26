@@ -7,6 +7,11 @@ import * as en from '../src/shared/i18n/en';
 import { LANGS, pickLang, setLang, t, tx } from '../src/shared/i18n';
 
 const TABLES: Record<string, Record<string, Record<string, unknown>>> = { de, en };
+const SYSTEMS = ['win32', 'darwin', 'linux'], perSystem = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && SYSTEMS.some((s) => s in v);
+/** Die Fassung für ein System; ein gewöhnlicher Text gilt für alle drei */
+const pick = (v: unknown, system: string): unknown => (perSystem(v) ? v[system] : v);
+/** Alle Texte als „sprache/bereich.schluessel“ */
+const each = (f: (name: string, v: unknown, area: string) => void): void => { for (const [l, table] of Object.entries(TABLES)) for (const [area, texts] of Object.entries(table)) for (const [k, v] of Object.entries(texts)) f(`${l}/${area}.${k}`, v, area); };
 const holes = (v: unknown): string => [...new Set([...JSON.stringify(v).matchAll(/\{(\w+)\}/g)].map((m) => m[1]))].sort().join(',');
 
 test('jede Sprache hat dieselben Texte mit denselben Platzhaltern', () => {
@@ -16,10 +21,29 @@ test('jede Sprache hat dieselben Texte mit denselben Platzhaltern', () => {
     for (const k of new Set([...Object.keys(texts), ...Object.keys(table[area] ?? {})])) {
       const a = texts[k], b = table[area]?.[k];
       if (a === undefined || b === undefined) wrong.push(`${l}/${area}.${k} ${b === undefined ? 'fehlt' : 'gibt es in der Vorlage nicht'}`);
-      else if (typeof a !== typeof b || holes(a) !== holes(b)) wrong.push(`${l}/${area}.${k}: andere Platzhalter oder Mehrzahl`);
-      else if (!JSON.stringify(b).replace(/[\s"{}:,]|one|other/g, '')) wrong.push(`${l}/${area}.${k} ist leer`);
+      else if (SYSTEMS.some((s) => typeof pick(a, s) !== typeof pick(b, s) || holes(pick(a, s)) !== holes(pick(b, s)))) wrong.push(`${l}/${area}.${k}: andere Platzhalter oder Mehrzahl`);
+      else if (SYSTEMS.some((s) => !JSON.stringify(pick(b, s) ?? '').replace(/[\s"{}:,]|one|other/g, ''))) wrong.push(`${l}/${area}.${k} ist leer`);
     }
   }
+  assert.deepEqual(wrong, []);
+});
+
+test('ein Text je Betriebssystem hat alle drei Fassungen und in jeder dieselben Platzhalter', () => {
+  const wrong: string[] = []; let seen = 0;
+  each((name, v) => {
+    if (!perSystem(v)) return;
+    seen++;
+    if (Object.keys(v).sort().join() !== [...SYSTEMS].sort().join()) wrong.push(`${name}: ${Object.keys(v).join(', ')}`);
+    else if (new Set(SYSTEMS.map((s) => holes(v[s]))).size > 1) wrong.push(`${name}: andere Platzhalter`);
+    else if (new Set(SYSTEMS.map((s) => JSON.stringify(v[s]))).size < 2) wrong.push(`${name}: überall gleich, dann genügt ein Text`);
+  });
+  assert.deepEqual(wrong, []); assert.ok(seen > 20, `nur ${seen} gefunden`);
+});
+
+test('kein Text nennt eine Taste selbst, sie kommt aus src/shared/tasten.ts', () => {
+  // Die Namen der Tasten selbst stehen in common.key…; die Texte der Aufnahme benutzt auch der Recorder, der die Liste nicht kennt
+  const wrong: string[] = [];
+  each((name, v, area) => { if (area !== 'recorder' && !/\/common\.key[A-Z]\w*$/.test(name) && /Strg|Ctrl|Umschalt\+|Shift\+|[⌘⇧⌥⌃]/.test(JSON.stringify(v))) wrong.push(`${name}: ${JSON.stringify(v)}`); });
   assert.deepEqual(wrong, []);
 });
 

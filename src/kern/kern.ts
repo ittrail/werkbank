@@ -6,10 +6,16 @@ import os from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Asset, Contact, Link, LiveStatus, Meeting, RunningApp, Settings, ShareRule, StartScript, State, Trouble } from '../shared/types';
+import type { Asset, Contact, Link, LiveStatus, Meeting, PlanInput, RunningApp, Settings, ShareRule, StartScript, State, Trouble, Usage } from '../shared/types';
 import type { Result, Size, TermExit, TermInfo } from '../shared/api';
-import { Model } from './model';
+import { CLAUDE_DIR, Model } from './model';
+import { Limits } from './limits';
+import { Counting, summarize } from './verbrauch';
+import { Searching } from './suche';
+import { asksTrust, choosing, readStop } from './limitstopp';
+import { Planner } from './planer';
 import { PtyManager, type Term } from './pty';
+import { Questions } from './fragen';
 import { Unsaved } from './speicher';
 import { ownerOf, Store } from './store';
 import { AppFinder, startScripts } from './apps';
@@ -20,18 +26,19 @@ import { system } from './system';
 import type { Umgebung } from './umgebung';
 import { Hub } from '../remote/hub';
 import { blank } from '../remote/sync';
-import { guard } from '../remote/share';
+import { guard, scope } from '../remote/share';
 import type { FileCheck, HostFile, TermSink } from '../remote/types';
 import { Refused } from '../remote/routes';
 import { PeerError } from '../remote/wire';
 import { peerOf } from '../shared/peer';
-import { basename, findProject, meetingId, norm, place } from '../shared/projects';
+import { ITSELF } from '../shared/terminal';
+import { basename, findProject, isTempDir, meetingId, norm, place } from '../shared/projects';
 import { kindOf } from '../shared/mining';
 import { endings } from '../shared/ending';
 import { locale, msg, pickLang, setLang, t, type Msg } from '../shared/i18n';
 
 /** Teile des Standes, die sich einzeln neu bauen lassen */
-export type Part = 'sessions' | 'finds' | 'progress' | 'recorder' | 'apps' | 'settings' | 'remote' | 'troubles' | 'all';
+export type Part = 'sessions' | 'finds' | 'progress' | 'recorder' | 'apps' | 'settings' | 'remote' | 'limits' | 'plans' | 'troubles' | 'all';
 
 export interface Kern {
   /**
@@ -59,6 +66,8 @@ export interface Kern {
   readonly store: Store;
   readonly model: Model;
   readonly ptys: PtyManager;
+  /** Zeitpläne und Weitermachen nach dem Limit. Läuft von selbst; der Test ruft tick() */
+  readonly planner: Planner;
   refresh(part: Part): void;
   /** Der Mensch wendet sich dem Fenster wieder zu: Was darin gerade offen ist, gilt als gesehen */
   attend(): void;
@@ -91,19 +100,24 @@ export function createKern(u: Umgebung): Kern {
   /* ---------------------------------------------------------------- Zustand */
 
   const ptys = new PtyManager(() => u.terminalHost(), {
-    data: (id, d) => { u.on.termData?.(id, d); for (const s of sinks.get(id) ?? []) s.data(d); },
+    data: (id, d) => { asked.output(id); u.on.termData?.(id, d); for (const s of sinks.get(id)?.keys() ?? []) s.data(d); },
     exit: (x, code) => {
       const e: TermExit = { ptyId: x.id, sessionId: x.sessionId, code, early: Date.now() - x.startedAt < 8000 && code !== 0 };
       u.on.termExit?.(e); for (const f of tell.exit) f(e);
-      for (const s of sinks.get(x.id) ?? []) s.end(code);
-      sinks.delete(x.id);
+      for (const s of sinks.get(x.id)?.keys() ?? []) s.end(code);
+      sinks.delete(x.id); asked.forget(x.id);
       model.refreshLive();
     },
     change: (x) => { termInfo(x); if (x.kind === 'claude') refresh('sessions'); },
-    size: (x) => { sizeHere(x); for (const s of sinks.get(x.id) ?? []) s.size(x.cols, x.rows); },
+    size: (x) => { sizeHere(x); for (const s of sinks.get(x.id)?.keys() ?? []) s.size(x.cols, x.rows); },
+    typed: (x, viewer) => { if (x.kind === 'claude') asked.typed(x.id, viewer); },
   }, u.terminalEnv);
   /** Gegenstellen, die einem Terminal zusehen */
-  const sinks = new Map<string, Set<TermSink>>();
+  const sinks = new Map<string, Map<TermSink, string>>();
+  const asked = new Questions({
+    asking: (id) => { const x = ptys.get(id); return x?.kind === 'claude' && !x.exited ? model.asking(x) : undefined; },
+    tell: (id) => { for (const [s, viewer] of sinks.get(id) ?? []) s.asks?.(asked.mark(id, viewer)); },
+  });
   /** Was die Gegenstellen außer dem Stand mitbekommen */
   const tell = { state: new Set<() => void>(), info: new Set<(x: TermInfo) => void>(), exit: new Set<(e: TermExit) => void>() };
   const info = (x: Term): TermInfo => ({ id: x.id, kind: x.kind, sessionId: x.sessionId, projectId: x.sessionId ? model.projectOf(x.cwd, x.sessionId) : x.projectId, name: x.name, icon: x.icon, exited: x.exited });
@@ -111,8 +125,10 @@ export function createKern(u: Umgebung): Kern {
   const sizeHere = (x: Term): void => u.on.termSize?.({ ptyId: x.id, cols: x.cols, rows: x.rows, mine: !x.owner, by: peerName(x.owner) });
   const peerName = (id: string): string => (id && hub.state().peers.find((p) => p.id === id)?.name) || '';
 
-  const model = new Model(store, ptys, (what) => refresh(what), (id) => (id === viewingSession && u.attended()) || [...farViews.values()].includes(id));
+  const model = new Model(store, ptys, (what) => { if (what === 'sessions') for (const id of sinks.keys()) asked.look(id); refresh(what); }, (id) => (id === viewingSession && u.attended()) || [...farViews.values()].includes(id));
   model.onSessionChanged = termInfo;
+  const limits = new Limits(path.join(store.dir, 'cache'), CLAUDE_DIR, () => refresh('limits')), counting = new Counting(), searching = new Searching(() => refresh('progress'));
+  model.onMetas = (metas) => searching.files(metas.map(({ id, file, size }) => ({ id, file, size })));
   /** Sitzung, die eine Gegenstelle mit dem Recht „arbeiten“ gerade vor sich hat: Sie gilt damit als gesehen */
   const farViews = new Map<string, string>();
 
@@ -159,10 +175,13 @@ export function createKern(u: Umgebung): Kern {
       Object.assign(patch, { assets: foundAssets, links: f.links, sitebin: f.sitebin, contacts: store.db.contacts, meetings: allMeetings() });
     }
     if (has('progress', 'finds')) patch.indexing = slowTimer ? Math.min(model.indexing, 0.99) : model.indexing; // fertig erst, wenn auch die Funde da sind
+    if (has('progress')) patch.answersReady = Math.floor(searching.ready * 100) / 100;
     if (has('recorder')) patch.recorder = u.recorder?.state ?? blank().recorder;
     if (has('apps')) { patch.apps = apps; patch.scripts = scripts; }
     if (has('settings')) patch.settings = store.settings;
     if (has('troubles')) patch.troubles = troubles();
+    if (has('limits')) patch.accounts = limits.accounts();
+    if (has('plans')) patch.plans = planner.list();
     current = { ...current, ...patch } as State;
     mixed = hub.mix(current);
     const out: Record<string, unknown> = {};
@@ -229,6 +248,22 @@ export function createKern(u: Umgebung): Kern {
   const meeting = (id: string) => current?.meetings.find((m) => m.id === id);
   const asset = (id: string) => foundAssets.find((a) => a.id === id);
 
+  /* ---------------------------------------------------------------- Verbrauch */
+
+  /** rule = für eine Gegenstelle: Gezählt wird nur, was sie auch sieht. Ein ausgeblendetes Projekt fehlt, ohne dass es jemand merkt */
+  function usage(edges: number[], rule?: ShareRule): Usage {
+    const all = state(), seen = rule ? scope(all, rule) : all, names = new Map(seen.projects.map((p) => [p.id, p.name])), closed = new Set(rule ? all.projects.filter((p) => !names.has(p.id)).map((p) => p.id) : []);
+    const titles = new Map(seen.sessions.map((s) => [s.id, s.title])), limited = !!rule && rule.projects !== 'alle';
+    return summarize(counting.counts, edges, counting.ready, {
+      project: (id, cwd) => {
+        const at = model.metas.get(id)?.cwd ?? cwd, p = at && !isTempDir(at) ? model.projectOf(at, id) : '';
+        // Ohne Verläufe steht ein Projekt nicht mehr im Stand. Ausgeblendet bleibt es trotzdem
+        return names.has(p) ? p : limited || closed.has(p) || (rule && store.db.projects[p]?.hidden) ? undefined : '';
+      },
+      name: (id) => names.get(id) ?? '', title: (id) => titles.get(id),
+    });
+  }
+
   /* ---------------------------------------------------------------- Sitzungen */
 
   const longPrompts = new Map<string, string>();
@@ -236,7 +271,7 @@ export function createKern(u: Umgebung): Kern {
   function startClaude(o: { args: string[]; prompt?: string; cwd: string; projectId: string; sessionId: string; name?: string } & Size): Result<{ ptyId: string }> {
     if (!isDir(o.cwd)) return { ok: false, error: msg('main.folderGone', { dir: o.cwd }) };
     if (path.isAbsolute(store.settings.claudePath) && !fs.existsSync(store.settings.claudePath)) return { ok: false, error: msg('main.claudeMissing', { file: store.settings.claudePath }) };
-    const args = [...o.args, ...splitArgs(store.settings.claudeArgs)];
+    const given = splitArgs(store.settings.claudeArgs), args = [...o.args, ...given, ...limits.hook(o.cwd, given)];
     const long = (o.prompt?.length ?? 0) > 6000;
     if (o.prompt && !long) args.push(...(o.prompt.startsWith('-') ? ['--'] : []), o.prompt);
     try {
@@ -291,6 +326,13 @@ export function createKern(u: Umgebung): Kern {
     model.seen(s.id);
     may();
     return startClaude({ args: ['--resume', s.id], prompt: o.prompt, cwd, projectId: s.projectId, sessionId: s.id, cols: o.cols, rows: o.rows });
+  }
+  async function newSession(o: { projectId: string; cwd: string; prompt?: string } & Size): Promise<Result<{ ptyId: string; sessionId: string }>> {
+    await system().ready;
+    const sessionId = randomUUID();
+    if (model.projectOf(o.cwd) !== o.projectId) { store.db.sessionProject[sessionId] = o.projectId; store.save(); }
+    const r = startClaude({ args: ['--session-id', sessionId], prompt: o.prompt, cwd: o.cwd, projectId: o.projectId, sessionId, cols: o.cols, rows: o.rows });
+    return r.ok ? { ...r, sessionId } : r;
   }
   /**
    * Eine Nachricht an eine Sitzung, die schon läuft: Ein anderes Gerät hat sie eben geweckt, oder die Anzeige war einen Augenblick alt. Sie geht hinaus wie jeder Auftrag. Ein Fehler heißt,
@@ -357,6 +399,31 @@ export function createKern(u: Umgebung): Kern {
       name: (x.kind === 'claude' && current?.sessions.find((s) => s.id === x.sessionId)?.title) || x.name })), apps);
   }
 
+  /* ---------------------------------------------------------------- Zeitpläne und Weitermachen nach dem Limit */
+
+  /** Eine Sitzung, die niemand vor sich hat. Wer sie öffnet, gibt ihr seine Größe */
+  const UNSEEN: Size = { cols: 120, rows: 30 };
+  const planner = new Planner({
+    now: Date.now, random: Math.random, db: store.db, save: () => store.save(), changed: (what) => refresh(what), toast,
+    look: (id) => {
+      const x = ptys.bySession(id), l = model.liveInfo(id);
+      if (store.db.hiddenSessions[id] || (!x && !l && !model.fileOf(id))) return undefined;
+      const raw = x ? ptys.replay(x.id) : '';
+      return { where: x ? 'hier' : l ? 'extern' : 'zu', status: x ? model.statusNow(x) ?? (l?.pid === x.pid ? l.status : undefined) : l?.status, draft: !!x?.draft, choosing: choosing(raw), trust: asksTrust(raw), lastInput: x?.lastInput ?? 0 };
+    },
+    stop: (id) => { const f = model.fileOf(id); return f ? readStop(f) : null; },
+    blocked: () => Math.max(0, ...(limits.accounts().find((a) => a.on.includes(''))?.limits ?? []).filter((x) => x.used >= 100).map((x) => x.resets)),
+    goOn: async (id) => {
+      const r = await openSession({ sessionId: id, prompt: t('plan.goOn'), ...UNSEEN });
+      if (!r.ok && !ptys.bySession(id)) toast('error', r.error); // sonst fragt dort Claude etwas, und das meldet die Sitzung
+      return r.ok && !r.pasted;
+    },
+    start: (p) => newSession({ projectId: p.projectId, cwd: projects().find((x) => x.id === p.projectId)?.root ?? p.root, prompt: p.prompt, ...UNSEEN }),
+    needsYou: (id) => model.needsYou(id),
+    project: (id) => { const p = projects().find((x) => x.id === id); return p && { root: p.root, hidden: p.hidden }; },
+  });
+  model.again = (id) => planner.again(id);
+
   /* ---------------------------------------------------------------- Regelmäßiges */
 
   const finder = new AppFinder();
@@ -401,13 +468,7 @@ export function createKern(u: Umgebung): Kern {
 
     // Alle drei warten zuerst: Vorher kennt ein Dienst nur ein karges PATH, und nach der Prüfung darf keine Lücke mehr kommen, sonst liefe eine Sitzung doppelt
     openSession: (o: { sessionId: string; prompt?: string } & Size) => openSession(o),
-    newSession: async (o: { projectId: string; cwd: string; prompt?: string } & Size) => {
-      await system().ready;
-      const sessionId = randomUUID();
-      if (model.projectOf(o.cwd) !== o.projectId) { store.db.sessionProject[sessionId] = o.projectId; store.save(); }
-      const r = startClaude({ args: ['--session-id', sessionId], prompt: o.prompt, cwd: o.cwd, projectId: o.projectId, sessionId, cols: o.cols, rows: o.rows });
-      return r.ok ? { ...r, sessionId } : r;
-    },
+    newSession,
     /** Fehlt der Ordner, geht es hier im Benutzerordner los. Nicht für eine Gegenstelle (far): Der ist nicht freigegeben */
     openShell: async (o: { projectId: string; cwd: string; command?: string } & Size, far = false) => {
       await system().ready;
@@ -433,6 +494,12 @@ export function createKern(u: Umgebung): Kern {
     },
     history: async (id: string, before?: number) => { const f = model.fileOf(id); return f ? readTurns(f, before) : { turns: [], before: 0 }; },
     search: (q: string) => model.search(q),
+    searchAnswers: (q: string) => searching.ask('', q, state().sessions.map((s) => s.id)),
+    usage: async (_peer: string, edges: number[]) => usage(edges),
+
+    // Was nicht geht, steht in der Antwort; gespeichert wird nur, was gilt
+    setGoOn: (id: string, on: boolean) => kept('sessions', planner.setGoOn(id, on)),
+    savePlan: (p: PlanInput) => kept('plans', planner.save(p)), setPlan: (id: string, on: boolean) => kept('plans', planner.set(id, on)),
 
     createProject: (o: { name: string; root: string }) => { const root = system().spelling(o.root), id = norm(root); store.db.projects[id] = { ...store.db.projects[id], name: o.name || undefined, root, manual: true, hidden: false }; dirty.add('all'); push(); return store.keep(id); },
     cwds: (id: string) => model.cwdsOf(id),
@@ -487,11 +554,12 @@ export function createKern(u: Umgebung): Kern {
 
   /** Was der Mensch selbst ändert, steht sofort da, auf dem Bildschirm und auf der Platte; nur Funde aus Verläufen dürfen gesammelt nachkommen. Wirft Unsaved, darum in jeder Methode als Letztes. */
   const own = (what: Part) => { dirty.add(what); setImmediate(push); store.keep(); };
+  const kept = <R extends Result>(what: Part, r: R): R => { if (r.ok) own(what); return r; };
   /** Wie sich das zuletzt Entfernte zurückholen lässt, bis Werkbank beendet wird. */
   const undos = new Map<string, () => void>();
   /** Mitteilungen ohne Antwort */
   const tells: Methods = {
-    write: (id: string, d: string) => ptys.write(id, d),
+    write: (id: string, d: string) => { if (!d || ITSELF.test(d) || asked.here(id)) ptys.write(id, d); },
     resize: (id: string, c: number, r: number) => ptys.resize(id, c, r),
     closeTerm: (id: string) => ptys.kill(id),
     viewing: (ids: string[], sessionId: string) => { look(ids); viewingSession = sessionId; if (sessionId && u.attended()) model.seen(sessionId); },
@@ -500,6 +568,7 @@ export function createKern(u: Umgebung): Kern {
     moveSession: (id: string, projectId: string) => { store.db.sessionProject[id] = projectId; own('finds'); },
     hideSession: (id: string) => { store.db.hiddenSessions[id] = true; undos.set(id, () => { delete store.db.hiddenSessions[id]; }); own('finds'); },
     undo: (id: string) => { undos.get(id)?.(); undos.delete(id); own('finds'); },
+    removePlan: (id: string) => { const back = planner.remove(id); if (back) undos.set(id, back); own('plans'); },
     dismissLost: () => { store.db.lost = null; own('sessions'); },
     dismissTrouble: (file: Trouble['file']) => { store.db.damaged = store.db.damaged.filter((x) => x.file !== file); own('troubles'); },
     updateProject: (id: string, p: { name?: string; dirs?: string[]; hue?: number; pinned?: boolean; hidden?: boolean }) => {
@@ -525,6 +594,7 @@ export function createKern(u: Umgebung): Kern {
     removeContact: (id: string) => { const old = store.db.contacts.find((c) => c.id === id); undos.set(id, () => { if (old) store.db.contacts = [...store.db.contacts, old].sort((a, b) => a.name.localeCompare(b.name, locale())); }); store.db.contacts = store.db.contacts.filter((c) => c.id !== id); own('finds'); },
     saveSettings: (p: Partial<Settings>) => {
       const { dataDir: _d, region: _r, ...rest } = p;
+      if ('claudeArgs' in rest) rest.claudeArgs ??= ''; // zurück zur Vorgabe
       store.db.settings = { ...store.db.settings, ...rest, ...(p.roots ? { roots: p.roots.map(system().spelling) } : {}) };
       if (p.roots) refresh('finds');
       if (p.language) { chooseLang(); dirty.add('all'); }
@@ -563,12 +633,14 @@ export function createKern(u: Umgebung): Kern {
       onState: (f) => listen(tell.state, f), onTermInfo: (f) => listen(tell.info, f), onTermExit: (f) => listen(tell.exit, f),
       call: async (viewer, name, args) => {
         const [a, b, c] = args as any[];
-        if (name === 'write') { const x = ptys.get(a); if (!x || x.exited) throw new Refused('fremd'); return ptys.write(a, b, viewer); } // sonst verschwände Getipptes still
+        if (name === 'write') { const x = ptys.get(a); if (!x || x.exited) throw new Refused('fremd'); if (c && b && x.kind === 'claude' && !ITSELF.test(b)) asked.check(a, viewer, c); return ptys.write(a, b, viewer); } // sonst verschwände Getipptes still
         if (name === 'resize') return ptys.resize(a, b, c, viewer);
         const still = (): void => void guard(name, args, shareOf(viewer), state(), { terms: ptys.list().map(info) });
         if (name === 'submit') return submit(a, b, viewer, still);
         if (name === 'viewing') { look(a, viewer); if (b && works(viewer)) { farViews.set(viewer, b); model.seen(b); } else farViews.delete(viewer); return undefined; }
+        if (name === 'usage') return usage(b, shareOf(viewer));
         if (name === 'search') return model.search(a, Infinity); // gekürzt wird erst nach dem Filtern, sonst verrieten Lücken fremde Treffer
+        if (name === 'searchAnswers') return searching.ask(viewer, a, scope(state(), shareOf(viewer)).sessions.map((s) => s.id));
         // Geprüft hat src/remote schon, aber am Pfad. Dieselbe Frage noch einmal, wenn die Datei offen ist: Dazwischen kann sie zur Verknüpfung nach draußen geworden sein
         if (name === 'assetText' || name === 'meetingText') return method(name)(a, (real: (p: string) => string) => void guard(name, args, shareOf(viewer), state(), { terms: [], real }));
         const out = await (async () => (name === 'openShell' ? method(name)(a, true) : name === 'openSession' ? openSession(a, viewer, still) : method(name)(...args)))()
@@ -578,11 +650,11 @@ export function createKern(u: Umgebung): Kern {
         return out;
       },
       attach: (viewer, id, sink) => {
-        const x = ptys.get(id), set = sinks.get(id) ?? new Set<TermSink>();
+        const x = ptys.get(id), set = sinks.get(id) ?? new Map<TermSink, string>();
         if (!x) { sink.end(0); return () => {}; }
-        sinks.set(id, set.add(sink)); sink.size(x.cols, x.rows);
+        sinks.set(id, set.set(sink, viewer)); sink.size(x.cols, x.rows);
         if (works(viewer) && ptys.firstLook(id)) sink.live?.(); // wer nur zusieht, kann nichts beantworten
-        sink.data(ptys.replay(id)); if (x.exited) sink.end(0);
+        sink.data(ptys.replay(id)); if (x.exited) sink.end(0); else if (x.kind === 'claude') { asked.look(id); sink.asks?.(asked.mark(id, viewer)); }
         return () => { set.delete(sink); if (!set.size && sinks.get(id) === set) sinks.delete(id); };
       },
       file: (kind, id, rel, check) => openFile(files, kind, id, rel, check),
@@ -626,6 +698,11 @@ export function createKern(u: Umgebung): Kern {
     every(4000, () => void scanApps(), 2500);
     every(120_000, scanScripts, 9000);
     every(5000, () => void findWays(), 200);
+    // Vorher weiß niemand, welche Sitzungen es gibt. Kommt der Index nicht zustande, laufen die Pläne trotzdem
+    const began = Date.now(); every(10_000, () => { if (model.known || Date.now() - began > 120_000) void planner.tick(); }, 5000);
+    limits.start();
+    every(10_000, () => { limits.read(); refresh('limits'); }); // auch damit Abgelaufenes verschwindet
+    if (u.counter) { counting.start(u.counter, path.join(CLAUDE_DIR, 'projects'), path.join(store.dir, 'cache')); searching.start(u.counter, path.join(store.dir, 'cache')); }
     hub.start();
   }
 
@@ -633,9 +710,9 @@ export function createKern(u: Umgebung): Kern {
   async function stop(): Promise<void> {
     for (const x of ptys.list()) if (x.kind === 'claude' && !x.exited) model.keepAttention(x.sessionId);
     for (const c of clocks) clearInterval(c);
-    model.stop();
+    model.stop(); limits.stop();
     hub.close();
-    await ptys.killAll();
+    await Promise.all([ptys.killAll(), counting.stop(), searching.stop()]);
     over = true;
     clearTimeout(timer); clearTimeout(slowTimer);
     store.close();
@@ -669,7 +746,7 @@ export function createKern(u: Umgebung): Kern {
       return store.keep(m.id);
     },
     recordTo: (projectId) => (peerOf(projectId) ? { name: mixed?.projects.find((p) => p.id === projectId)?.name ?? '', dir: hub.recordingDir(projectId) } : { name: projectName(projectId), dir: dirFor(projectId, 'Meetings') }),
-    hub, store, model, ptys, refresh,
+    hub, store, model, ptys, planner, refresh,
     attend: () => { if (viewingSession) model.seen(viewingSession); },
     working, ending, troubles, wakeUp: () => hub.wakeUp(),
     stop: () => (ended ??= stop()),

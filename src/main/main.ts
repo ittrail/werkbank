@@ -10,16 +10,26 @@ import { Unsaved } from '../kern/speicher';
 import type { Umgebung } from '../kern/umgebung';
 import { PeerError } from '../remote/wire';
 import { readMeeting, writeProtocol } from '../kern/meetings';
-import { Recorder } from './recorder';
+import { Aufnahme, mendOpen } from './aufnahme';
+import { Recorder, type RecorderEvents } from './recorder';
 import { registerScheme, serveFiles } from './scheme';
-import { peerOf } from '../shared/peer';
+import { Trail } from './zeitachse';
+import { autostartEntry, autostartFile, canThumb, DESKTOP, frame, languageTags, leaveAppImage, menuTemplate, overlay, ownThumb, picture, programOf, renewAutostart, secrets, setAutostartFile } from './schreibtisch';
+import { peerOf, systemOf } from '../shared/peer';
 import { norm } from '../shared/projects';
+import { noteTunnel } from '../shared/tunnel';
+import { getSystem, setSystem, shortcutFor } from '../shared/tasten';
 import { LANGS, msg, pickLang, setLang, t, tx, type Msg } from '../shared/i18n';
+
+setSystem(systemOf(process.platform));
+const windows = getSystem() === 'win32', mac = getSystem() === 'darwin', linux = getSystem() === 'linux';
+const PROGRAM = programOf(process.env, process.execPath);
+if (linux) { leaveAppImage(process.env, process.execPath); app.setDesktopName(DESKTOP); }
 
 const TEST = !!process.env.WERKBANK_TEST;
 if (process.env.WERKBANK_DATA) app.setPath('userData', path.join(process.env.WERKBANK_DATA, 'electron'));
 if (!app.requestSingleInstanceLock()) app.quit();
-app.setAppUserModelId('at.ittrail.werkbank');
+if (windows) app.setAppUserModelId('at.ittrail.werkbank');
 // Für Tests: gibt sich als Sprache von Windows aus, für Hauptprozess und Oberfläche zugleich. Eine Wahl in den Einstellungen geht vor
 const testLang = LANGS.find((l) => l.id === process.env.WERKBANK_LANG);
 if (testLang) app.commandLine.appendSwitch('lang', testLang.locale);
@@ -28,7 +38,7 @@ registerScheme();
 /** Nur im Test: wie lange die Abschnitte des Starts dauern */
 const lap = (what: string): void => { if (TEST) ((globalThis as any).laps ??= []).push(`${what} ${Math.round(Date.now() - (process.getCreationTime() ?? Date.now()))} ms`); };
 lap('Hauptprogramm geladen');
-const DIR = process.env.WERKBANK_DATA || path.join(os.homedir(), 'Werkbank'), logFile = path.join(DIR, 'protokoll.log');
+const DIR = process.env.WERKBANK_DATA || path.join(os.homedir(), 'Werkbank'), logFile = path.join(DIR, 'protokoll.log'), ASSETS = path.join(app.getAppPath(), 'assets');
 /** Fehler landen in einer Datei neben den Daten, damit man auch in der installierten App nachsehen kann. */
 const consoleError = console.error;
 console.error = (...a: unknown[]) => {
@@ -37,6 +47,8 @@ console.error = (...a: unknown[]) => {
 };
 let win: BrowserWindow | undefined;
 let quitting = false;
+/** Nur am Mac: Das Fenster ist zu, die App lebt weiter. isVisible() taugt dafür nicht, dort zählt auch ein ganz verdecktes Fenster als unsichtbar */
+let shut = false;
 const send = (channel: string, ...a: unknown[]) => { if (win && !win.isDestroyed()) win.webContents.send(channel, ...a); };
 const toast = (kind: 'info' | 'error', text: Msg) => send('toast', kind, text);
 
@@ -49,17 +61,36 @@ function recorded(dir: string, projectId: string): void {
   if (m) { writeProtocol(m); send('recorded', m.id, projectId); }
   kern.refresh('finds');
 }
-const recorder = new Recorder(app.isPackaged ? path.join(process.resourcesPath, 'recorder') : path.join(app.getAppPath(), 'recorder'), {
+const recorderEvents: RecorderEvents = {
   state: () => kern.refresh('recorder'),
   preview: (uid, jpg) => send('preview', uid, jpg),
   stopped: recorded,
   renamed: (_old, dir) => recorded(dir, recorder.state.projectId),
   changed: (dir) => { if (!recorder.state.recording) { const m = readMeeting(dir, '', false); if (m) writeProtocol(m); } kern.refresh('finds'); },
   message: (kind, text) => toast(kind === 'error' ? 'error' : 'info', text),
-});
+};
+const python = new Recorder(app.isPackaged ? path.join(process.resourcesPath, 'recorder') : path.join(app.getAppPath(), 'recorder'), recorderEvents), openRecording = path.join(DIR, 'cache', 'aufnahme.json');
+/** Klicks und Fehler aus dem eingebauten Browser, für den Recorder ohne Python */
+const trail = windows ? new Trail() : undefined;
+/** Der bisherige aus Python oder der ohne (docs/RECORDER.md), je nach Einstellung */
+let recorder: Recorder | Aufnahme = python, neu: Aufnahme | undefined;
+const wished = (): Recorder | Aufnahme => (store.settings.recorder.neu ? neu ??= new Aufnahme(openRecording, recorderEvents, undefined, isDark, trail) : python);
+/** Ob die Seite „Aufnahme“ offen ist */
+let onStage = false;
+/** Gewechselt wird nie während einer Aufnahme. Der andere muss erst ganz zu sein, denn er hält noch die Tastenkürzel */
+async function openRecorder(): Promise<void> {
+  onStage = true;
+  const old = recorder, next = old.state.recording ? old : wished();
+  if (next !== old) { recorder = next; kern.refresh('recorder'); await old.shutdown(); if (!onStage || recorder !== next) return; }
+  recorder.open();
+}
+/** Beide, falls es schon beide gibt: Auch der andere kann noch ein Fenster zum Bearbeiten offen haben */
+const recorders = (): (Recorder | Aufnahme)[] => (neu ? [python, neu] : [python]);
+if (TEST) (globalThis as any).recorder = () => recorder;
 
-/** Vorschaubild über Windows, das kann auch PDF, Video und Office */
+/** Vorschaubild über Windows oder Quick Look, das kann auch PDF, Video und Office. Linux hat nichts dergleichen */
 async function thumb(from: string | Buffer, size: number): Promise<Buffer | undefined> {
+  if (linux) return ownThumb(nativeImage, from, size);
   let img = typeof from === 'string' ? await nativeImage.createThumbnailFromPath(from, { width: size, height: size }) : nativeImage.createFromBuffer(from);
   if (img.isEmpty()) return undefined;
   const { width, height } = img.getSize(), k = Math.min(1, size / Math.max(width, height));
@@ -71,30 +102,31 @@ async function thumb(from: string | Buffer, size: number): Promise<Buffer | unde
 function openKern(u: Umgebung): Kern {
   try { return createKern(u); } catch (e) {
     if (!(e instanceof PeerError)) throw e;
-    setLang(pickLang('auto', app.getPreferredSystemLanguages()));
-    dialog.showErrorBox('Werkbank', tx(e.msg));
-    process.exit(1);
+    const tell = (): void => { setLang(pickLang('auto', languageTags(app.getPreferredSystemLanguages()))); dialog.showErrorBox('Werkbank', tx(e.msg)); process.exit(1); };
+    if (!linux) tell();
+    // Vor „ready“ kennt Linux keine Dialoge, der Satz käme nur auf die Konsole. Der Fehler hält den Rest dieser Datei an, bis er zu sehen ist
+    process.on('uncaughtException', () => {}); void app.whenReady().then(tell);
+    throw e;
   }
 }
 const kern: Kern = openKern({
-  dir: DIR, version: app.getVersion(), indexer: path.join(__dirname, 'indexer.js'),
+  dir: DIR, version: app.getVersion(), indexer: path.join(__dirname, 'indexer.js'), counter: path.join(__dirname, 'zaehler.js'),
   terminalHost: () => utilityProcess.fork(path.join(__dirname, 'terminal-host.js'), [], { serviceName: 'Werkbank Terminal' }),
-  encrypt: (text) => (safeStorage.isEncryptionAvailable() ? 'v1:' + safeStorage.encryptString(text).toString('base64') : ''),
-  decrypt: (blob) => { if (!blob.startsWith('v1:')) return ''; try { return safeStorage.decryptString(Buffer.from(blob.slice(3), 'base64')); } catch { return ''; } },
-  trash: (file) => shell.trashItem(file), thumb,
+  ...secrets(safeStorage, path.join(DIR, 'schluessel'), getSystem()),
+  trash: (file) => shell.trashItem(file), thumb, thumbs: linux ? canThumb : undefined,
   // Dieselbe Liste wie navigator.languages in der Oberfläche, sonst könnten beide verschieden wählen
-  languages: () => [app.getLocale(), ...app.getPreferredSystemLanguages()],
-  region: () => (app.isReady() ? app.getSystemLocale() : undefined),
+  languages: () => languageTags([app.getLocale(), ...app.getPreferredSystemLanguages()]),
+  region: () => (app.isReady() ? languageTags([app.getSystemLocale(), app.getLocale()])[0] : undefined),
   attended: () => !!win?.isFocused(),
-  visible: () => !!win?.isVisible() && !win.isMinimized(),
-  resting: () => !win || win.isMinimized(),
+  visible: () => (mac ? !!win && !shut && !app.isHidden() : !!win?.isVisible()) && !win!.isMinimized(),
+  resting: () => !win || win.isMinimized() || shut,
   recorder: { get state() { return recorder.state; }, recording: (dir) => recorder.state.recording && norm(dir) === norm(recorder.state.dir) },
   trace: TEST ? (kind, text) => { if (kind === 'start') lap(text); else console.log(`push ${text}`); } : undefined,
   on: {
     patch: (p) => { if (p.sessions) announce(); send('patch', p); },
     termData: (id, d, left) => send('termData', id, d, left), termExit: (e) => send('termExit', e), termInfo: (x) => send('termInfo', x), termSize: (e) => send('termSize', e),
     toast, recorded: (id, projectId) => send('recorded', id, projectId),
-    language: () => { recorder.langChanged(); badge(...badged); },
+    language: () => { for (const r of recorders()) r.langChanged(); badge(...badged); if (mac) Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate((name) => command(name, webContents.getFocusedWebContents()), putAway))); },
   },
 });
 process.on('uncaughtException', (e) => console.error('Unerwartet:', e));
@@ -105,11 +137,14 @@ if (TEST) (globalThis as any).termPids = () => openTerms().filter((x) => x.pid).
 
 /* ------------------------------------------------------------------ Meldungen */
 
-/** Zahl am Taskleistensymbol, von der Oberfläche fertig gezeichnet */
+/** Zahl am Symbol: in der Taskleiste von der Oberfläche fertig gezeichnet, im Dock und unter Linux schreibt sie das System */
 let badged: [n: number, png: string] = [0, ''];
 function badge(n: number, png: string): void {
   badged = [n, png];
-  if (!TEST) win?.setOverlayIcon(n && store.settings.notify !== 'aus' ? nativeImage.createFromDataURL(png) : null, n ? t('main.needsYou', { n }) : '');
+  if (TEST) return;
+  const on = n && store.settings.notify !== 'aus';
+  if (windows) win?.setOverlayIcon(on ? nativeImage.createFromDataURL(png) : null, n ? t('main.needsYou', { n }) : '');
+  else if (mac) app.dock?.setBadge(on ? String(n) : ''); else app.setBadgeCount(on ? n : 0);
 }
 
 /** Meldet sich einmal je Anlass, wenn eine Sitzung dich braucht und Werkbank nicht im Vordergrund ist. */
@@ -120,23 +155,22 @@ function announce(): void {
   announced = new Set(need.map(key));
   const how = store.settings.notify;
   if (!fresh.length || how === 'aus' || TEST || win?.isFocused()) return;
-  if (fresh.some((s) => s.attention!.reason === 'waiting')) win?.flashFrame(true);
+  if (fresh.some((s) => s.attention!.reason === 'waiting')) { if (mac) app.dock?.bounce('informational'); else win?.flashFrame(true); }
   if (how !== 'meldung' || !Notification.isSupported()) return;
   const s = fresh[0], more = fresh.length - 1, body = s.attention!.reason === 'done' ? (more ? 'main.notifyDoneMore' : 'main.notifyDone') : more ? 'main.notifyWaitingMore' : 'main.notifyWaiting';
   const n = new Notification({ title: s.title, body: t(body, { project: projects.find((p) => p.id === s.projectId)?.name ?? '', n: more }), silent: true });
   n.on('click', () => { show(); send('openSession', s.id); });
   n.show();
 }
-function show(): void { stopWaiting(); if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+function show(): void { stopWaiting(); shut = false; if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
 
 /* ------------------------------------------------------------------ Fenster */
 
-/** Die Fensterknöpfe liegen durchsichtig auf der Titelleiste, damit der Lack darunter durchläuft. */
 const COLORS = { tag: { bg: '#3E5246', ink: '#F1F4EA' }, nacht: { bg: '#222C26', ink: '#E4EAE1' } };
-const CLEAR = '#00000000';
 
-/** Bedienung vor Rechenjobs: Werkbank selbst läuft eine Stufe höher. Terminals und Claude starten trotzdem ganz normal. */
+/** Bedienung vor Rechenjobs: Werkbank selbst läuft eine Stufe höher. Terminals und Claude starten trotzdem ganz normal. Sonst dürfte das nur root, und Terminals erbten die Stufe. */
 function raise(): void {
+  if (!windows) return;
   const pids = [process.pid, win?.webContents.getOSProcessId(), ...app.getAppMetrics().filter((m) => m.type === 'GPU').map((m) => m.pid)];
   for (const pid of pids) if (pid) try { os.setPriority(pid, os.constants.priority.PRIORITY_ABOVE_NORMAL); } catch { /* dann eben normal */ }
 }
@@ -148,8 +182,7 @@ function createWindow(): void {
   const c = COLORS[isDark() ? 'nacht' : 'tag'];
   win = new BrowserWindow({
     ...(TEST ? { x: -30000, y: 0, width: 1600, height: 1000, skipTaskbar: true, focusable: false } : visible ? { x: w.x, y: w.y, width: w.width, height: w.height } : { width: Math.min(1760, area.width - 60), height: Math.min(1080, area.height - 40) }),
-    minWidth: 760, minHeight: 480, show: false, title: 'Werkbank', backgroundColor: c.bg, icon: path.join(app.getAppPath(), 'assets', 'werkbank.ico'),
-    titleBarStyle: 'hidden', titleBarOverlay: { color: CLEAR, symbolColor: c.ink, height: 43 },
+    minWidth: 760, minHeight: 480, show: false, title: 'Werkbank', backgroundColor: c.bg, ...frame(getSystem(), ASSETS, c.ink, nativeImage),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: true, spellcheck: false, backgroundThrottling: !TEST },
   });
   if (w?.maximized && !TEST) win.maximize();
@@ -159,12 +192,14 @@ function createWindow(): void {
   win.on('focus', () => { win?.flashFrame(false); kern.attend(); });
   const keep = () => { if (win && !win.isMinimized() && !TEST) { store.db.window = { ...win.getNormalBounds(), maximized: win.isMaximized() }; store.save(); } };
   win.on('resized', keep); win.on('moved', keep); win.on('maximize', keep); win.on('unmaximize', keep);
-  win.on('close', (e) => { if (!quitting) { e.preventDefault(); void quit(); } });
+  if (linux) { win.on('resize', keep); win.on('move', keep); } // „resized“ und „moved“ kennt es nicht
+  win.on('close', (e) => { if (!quitting) { e.preventDefault(); if (mac) putAway(); else void quit(); } });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^(https?|mailto|tel):/.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
-  // Eingebettete Seiten sind fremder Inhalt: kein Preload, kein Node, eigene Sitzung
+  // Eingebettete Seiten sind fremder Inhalt: kein Node, eigene Sitzung, und als Preload höchstens das für die Zeitachse einer Aufnahme. Es zeigt der Seite nichts
   win.webContents.on('will-attach-webview', (_e, prefs, params) => {
-    delete prefs.preload;
+    delete prefs.preload; prefs.nodeIntegrationInSubFrames = !!trail; // heißt nur so: Damit läuft das Preload auch in Rahmen
+    if (trail) prefs.preload = path.join(__dirname, 'aufnahme', 'seite.js');
     prefs.nodeIntegration = false; prefs.contextIsolation = true; prefs.sandbox = true;
     // Je PC ein eigener Keksvorrat: Alle Tunnel enden auf 127.0.0.1, eine App von A könnte sonst die Anmeldung bei C lesen
     if (!/^persist:werkbank-web(-[a-z2-7]{10})?$/.test(params.partition ?? '')) params.partition = WEB_PARTITION;
@@ -184,39 +219,64 @@ const guardWeb = (partition: string): void => session.fromPartition(partition).s
 
 app.on('web-contents-created', (_e, wc) => {
   if (wc.getType() !== 'webview') return;
-  shortcuts(wc);
+  shortcuts(wc); trail?.add(wc);
   wc.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) send('openUrl', url, wc.id); return { action: 'deny' }; });
 });
 
-/** Tasten, die überall gelten, auch wenn ein Terminal oder eine Webseite den Fokus hat. */
+/** Der rote Knopf am Mac: Das Fenster geht zu, die Agents arbeiten weiter, und das Dock-Symbol holt es zurück */
+function putAway(): void {
+  const w = win, hide = (): void => { shut = true; w?.hide(); };
+  // Ein Fenster, das im Vollbild verschwindet, ließe seinen Schreibtisch schwarz zurück
+  if (w?.isFullScreen()) { w.once('leave-full-screen', hide); w.setFullScreen(false); } else hide();
+}
+/** ⌘W ohne offenen Tab schließt das Fenster. Ob noch einer offen ist, weiß nur die Oberfläche; über einem Dialog gilt die Taste nicht */
+async function closeTab(): Promise<void> {
+  if (!win || shut) return;
+  if (await win.webContents.executeJavaScript('!!(window.__dock?.activePanel || document.querySelector("dialog[open]"))').catch(() => false)) send('shortcut', 'closeTab'); else putAway();
+}
+
+/** Ein Befehl von der Tastatur oder aus der Menüleiste. wc = wo der Fokus steht: Über einer Webseite ändert die Schriftgröße deren Zoom */
+function command(name: string, wc: WebContents | null): void {
+  if (wc?.getType() === 'webview' && /^(bigger|smaller|normal)$/.test(name)) { wc.setZoomLevel(name === 'normal' ? 0 : wc.getZoomLevel() + (name === 'bigger' ? 0.5 : -0.5)); return; }
+  if (name === 'devtools') { win?.webContents.toggleDevTools(); return; }
+  if (mac && name === 'closeTab') { void closeTab(); return; }
+  if (shut) show(); // Die Menüleiste ist auch ohne Fenster da
+  send('shortcut', name);
+}
+/** Tasten, die überall gelten, auch wenn ein Terminal oder eine Webseite den Fokus hat. preventDefault hält auch die Menüleiste am Mac davon ab, denselben Befehl noch einmal zu geben. */
 function shortcuts(wc: WebContents): void {
   wc.on('before-input-event', (e, i) => {
     if (i.type !== 'keyDown') return;
-    const k = i.key.toLowerCase(), cs = i.control && i.shift && !i.alt;
-    const name = i.control && !i.alt && (k === ' ' || i.code === 'Space') ? (i.shift ? 'next' : 'jump')
-      : i.control && !i.alt && k === 'tab' ? (i.shift ? 'prevTab' : 'nextTab')
-      : cs && k === 'n' ? 'new' : cs && k === 'w' ? 'closeTab' : cs && k === 'e' ? 'split' : cs && k === 'b' ? 'sidebar' : cs && k === 'h' ? 'home' : cs && k === 't' ? 'reopen'
-      : i.control && !i.alt && k === 'f' && (i.shift || wc.getType() === 'webview') ? 'find'
-      : i.control && !i.alt && !i.shift && /^[1-9]$/.test(k) ? `tab${k}` : i.control && !i.alt && (k === '+' || k === '=') ? 'bigger' : i.control && !i.alt && k === '-' ? 'smaller' : i.control && !i.alt && k === '0' ? 'normal' : k === 'f1' ? 'keys'
-      : k === 'f6' ? 'pane' : i.key === 'F12' && process.env.WERKBANK_DEV ? 'devtools' : '';
+    const web = wc.getType() === 'webview', found = shortcutFor(i);
+    // In einer Webseite sucht auch Strg+F; im Terminal gehört die Taste dem Programm darin
+    const name = found || (web && !mac && i.control && !i.alt && !i.meta && i.key.toLowerCase() === 'f' ? 'find' : i.key === 'F12' && process.env.WERKBANK_DEV ? 'devtools' : '');
     if (!name) return;
     e.preventDefault();
-    if (wc.getType() === 'webview' && /^(bigger|smaller|normal)$/.test(name)) { wc.setZoomLevel(name === 'normal' ? 0 : wc.getZoomLevel() + (name === 'bigger' ? 0.5 : -0.5)); return; }
-    if (name === 'devtools') win?.webContents.toggleDevTools(); else send('shortcut', name);
+    command(name, wc);
   });
 }
 
 const isDark = () => store.settings.theme === 'nacht' || (store.settings.theme === 'auto' && nativeTheme.shouldUseDarkColors);
 
-const setAutostart = (on: boolean) => { if (app.isPackaged && !TEST) app.setLoginItemSettings({ openAtLogin: on }); };
+const autostart = (): [file: string, entry: string] => [autostartFile(process.env, os.homedir()), autostartEntry(PROGRAM, path.basename(process.execPath))];
+function setAutostart(on: boolean): void {
+  if (!app.isPackaged || TEST) return;
+  if (!linux) { app.setLoginItemSettings({ openAtLogin: on }); return; }
+  const [file, entry] = autostart();
+  try { setAutostartFile(file, on ? entry : undefined); } catch (e) { console.error('Autostart:', e); toast('error', (e as Error).message); }
+}
 
-/** Fenster zu, aber die Agents arbeiten noch: Werkbank bleibt als Symbol neben der Uhr und beendet sich, sobald alle fertig sind. */
+/** Fenster zu, aber die Agents arbeiten noch: Werkbank bleibt als Symbol neben der Uhr, am Mac im Dock, und beendet sich, sobald alle fertig sind. */
 let tray: Tray | undefined, waitTimer: NodeJS.Timeout | undefined;
 function finishFirst(): void {
-  win?.hide();
-  tray ??= new Tray(path.join(app.getAppPath(), 'assets', 'werkbank.ico'));
-  tray.on('click', show);
-  tray.setContextMenu(Menu.buildFromTemplate([{ label: t('main.trayOpen'), click: show }, { label: t('main.quitNow'), click: () => void end() }]));
+  if (mac) putAway();
+  else {
+    win?.hide();
+    // Nicht jeder Linux-Desktop zeigt solche Symbole. Dort holt ein zweiter Start das Fenster zurück
+    tray ??= new Tray(windows ? path.join(ASSETS, 'werkbank.ico') : picture(nativeImage, path.join(ASSETS, 'leiste.png'), path.join(ASSETS, 'werkbank.png')) ?? nativeImage.createEmpty());
+    tray.on('click', show);
+    tray.setContextMenu(Menu.buildFromTemplate([{ label: t('main.trayOpen'), click: show }, { label: t('main.quitNow'), click: () => void end() }]));
+  }
   const look = () => { const n = kern.working().length; tray?.setToolTip(t('main.trayWorking', { n })); if (!n) void end(); };
   waitTimer = setInterval(look, 3000); look();
 }
@@ -227,9 +287,10 @@ let asking = false;
 async function quit(): Promise<void> {
   if (asking) return;
   const answer = TEST ? (globalThis as any).quitAnswer as number | undefined : undefined;
-  if (win?.isVisible() && (!TEST || answer !== undefined)) {
+  // Am Mac fragt ⌘Q auch, wenn das Fenster zu ist: Die Agents laufen ja noch
+  if (win && (mac || win.isVisible()) && (!TEST || answer !== undefined)) {
     asking = true;
-    try { if (!(await mayQuit(win, answer))) return; } finally { asking = false; }
+    try { if (!(await mayQuit(win, answer)) || (quitting && !windows)) return; } finally { asking = false; }
   }
   await end();
 }
@@ -243,6 +304,7 @@ async function mayQuit(w: BrowserWindow, answer?: number): Promise<boolean> {
     busy && `\n${t('main.quitBackground', { n: busy })}`, `\n${t('main.quitHistoryKept')}`,
   ].filter(Boolean).join('\n');
   const message = busy ? t('main.quitBusy', { n: busy }) : t(lines.length ? 'main.quitEnds' : 'main.quitRecording');
+  if (mac && answer === undefined) show(); // Die Frage hängt am Fenster
   if (answer !== undefined) (globalThis as any).quitAsked = `${message}\n${detail}\n[${buttons.join(' | ')}]`;
   const r = answer !== undefined ? (answer < 0 ? buttons.length - 1 : answer) : (await dialog.showMessageBox(w, { type: 'question', title: t('main.quitTitle'), message, detail, buttons, defaultId: 0, cancelId: buttons.length - 1, noLink: true })).response;
   if (r === buttons.length - 1) return false;
@@ -260,9 +322,19 @@ async function end(): Promise<void> {
   stopWaiting();
   win?.hide();
   const layout = await lastLayout(); if (layout) store.db.layout = layout; // vor kern.stop(): Danach schließen sich die Bereiche der Terminals
-  await Promise.all([kern.stop(), recorder.shutdown()]);
+  await Promise.all([kern.stop(), ...recorders().map((r) => r.shutdown())]);
   store.close(); // eine Aufnahme, die eben noch fertig wurde, kann etwas geändert haben
+  ended = true;
   app.quit();
+}
+let ended = false;
+/** macOS und Linux: Der Mensch meldet sich ab, fährt herunter, oder jemand schickt SIGTERM. Nie nachfragen, zuerst sichern, dann aufräumen, solange das System noch wartet. Unter Windows heißt das session-end */
+function heedSystem(): void {
+  const over = (): void => { if (quitting) return; store.close(); void end(); };
+  // preventDefault bittet das System um einen Augenblick. Die Typen von Electron verschweigen das Ereignis
+  (powerMonitor as NodeJS.EventEmitter).on('shutdown', (e?: { preventDefault(): void }) => { e?.preventDefault(); over(); });
+  // Erst nach „ready“: Chromium setzt beim Start eigene Handler darüber, und die führten über before-quit zur Rückfrage
+  for (const s of ['SIGTERM', 'SIGHUP'] as const) process.on(s, over);
 }
 
 /* ------------------------------------------------------------------ Schnittstelle */
@@ -270,15 +342,18 @@ async function end(): Promise<void> {
 type Methods = Record<string, (...a: any[]) => unknown>;
 let shown = false;
 const meetingDir = (id: string) => kern.local().meetings.find((m) => m.id === id)?.dir;
+/** Über einem Dateidialog zeigt der Mac keinen Titel, wohl aber eine Nachricht */
+const heading = (text: string) => (mac ? { message: text } : { title: text });
 const sitePassword = async (id: string): Promise<string> => String((await kern.call('sitePassword', [id])) ?? '');
 
 /** Fragen, für die es dieses Fenster braucht. Alle anderen beantwortet der Kern. */
 const asks: Methods = {
   state: () => { shown = true; setTimeout(join, 300); return kern.call('state', []); },
-  pickFolder: async (start?: string) => { const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'], defaultPath: start }); return r.filePaths[0] ?? ''; },
-  pickAssets: async (projectId: string) => { const r = await dialog.showOpenDialog(win!, { properties: ['openFile', 'multiSelections'], title: t('main.pickAssetsTitle') }); return (await kern.call('addAssets', [projectId, r.filePaths]) as string[]).length; },
+  pickFolder: async (start?: string) => { const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'], ...(start ? { defaultPath: start } : {}) }); return r.filePaths[0] ?? ''; },
+  pickAssets: async (projectId: string) => { const r = await dialog.showOpenDialog(win!, { properties: ['openFile', 'multiSelections'], ...heading(t('main.pickAssetsTitle')) }); return (await kern.call('addAssets', [projectId, r.filePaths]) as string[]).length; },
   pasteImage: async (projectId: string) => { const png = await clipboardPng(); return png ? kern.addImage(projectId, png) : ''; },
   clipboardText: () => clipboard.readText(),
+  localUrl: async (projectId: string, url: string) => { const u = await kern.call('localUrl', [projectId, url]) as string; noteTunnel(u, url); return u; }, // auch die Zeitachse nennt eine Seite, wie sie drüben heißt
   copySitePassword: async (id: string) => { const p = await sitePassword(id); if (p) void clipboard.writeText(p); return !!p; },
   /** Füllt das Passwortfeld der Sitebin-Seite aus. Nur auf der Adresse, zu der das Passwort gehört. */
   unlockSite: async (id: string, wcId: number) => {
@@ -289,7 +364,8 @@ const asks: Methods = {
     return wc.executeJavaScript(`(()=>{const f=document.querySelector('form[action$="/_sitebin/unlock"]');const i=f&&f.querySelector('input[name=password]');if(!i)return false;i.value=${JSON.stringify(p)};f.submit();return true})()`).catch(() => false);
   },
   linkMeeting: async (projectId: string) => {
-    const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory'], title: t('main.pickMeetingTitle') });
+    const last = kern.store.db.meetingLinks.at(-1)?.dir; // Aufnahmen liegen meist nebeneinander
+    const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory'], ...heading(t('main.pickMeetingTitle')), ...(last ? { defaultPath: path.dirname(last) } : {}) });
     return r.filePaths[0] ? kern.linkMeeting(projectId, r.filePaths[0]) : '';
   },
   removeMeeting: async (id: string) => {
@@ -315,18 +391,24 @@ const tells: Methods = {
   openAsset: async (id: string) => { const f = await kern.call('assetFile', [id]) as string; if (f) void shell.openPath(f); },
   revealAsset: async (id: string) => { const f = await kern.call('assetFile', [id]) as string; if (f) shell.showItemInFolder(f); },
   revealMeeting: (id: string) => { const dir = meetingDir(id); if (dir) void shell.openPath(dir); },
-  recorderOpen: () => recorder.open(),
-  recorderClose: () => recorder.close(),
+  recorderOpen: openRecorder,
+  recorderClose: () => { onStage = false; recorder.close(); },
   recorderStart: (projectId: string) => { const { name, dir } = kern.recordTo(projectId); recorder.start(projectId, name, dir, store.settings.recorder); },
   recorderCmd: (cmd: string) => recorder.send({ cmd }),
   recorderRemoveRegion: (uid: number) => recorder.send({ cmd: 'remove_region', uid }),
   recorderEditShot: (id: string) => recorder.send({ cmd: 'edit_shot', id }),
-  saveSettings: (p: Partial<Settings>) => { if (p.autostart !== undefined) setAutostart(p.autostart); return kern.call('saveSettings', [p]); },
+  saveSettings: async (p: Partial<Settings>) => {
+    if (p.autostart !== undefined) setAutostart(p.autostart);
+    await kern.call('saveSettings', [p]);
+    if (windows && p.recorder && onStage && wished() !== recorder) await openRecorder();
+  },
   copy: (text: string) => void clipboard.writeText(text),
   openExternal: (u: string) => { if (/^(https?|mailto|tel):/.test(u)) void shell.openExternal(u); },
   revealPath: (p: string) => { if (fs.existsSync(p)) void shell.openPath(fs.statSync(p).isDirectory() ? p : path.dirname(p)); },
-  setTheme: (dark: boolean) => { const c = COLORS[dark ? 'nacht' : 'tag']; try { win?.setTitleBarOverlay({ color: CLEAR, symbolColor: c.ink, height: 43 }); } catch { /* nur Windows */ } win?.setBackgroundColor(c.bg); },
+  setTheme: (dark: boolean) => { const c = COLORS[dark ? 'nacht' : 'tag']; if (!mac) try { win?.setTitleBarOverlay(overlay(c.ink)); } catch { /* nicht jeder Linux-Desktop */ } win?.setBackgroundColor(c.bg); neu?.relook(); },
 };
+// Aufnehmen kann Werkbank nur unter Windows. Die Oberfläche bietet es anderswo nicht an; käme doch ein Aufruf, legte recorderStart schon einen Ordner an
+if (!windows) for (const k of Object.keys(tells)) if (k.startsWith('recorder')) tells[k] = () => {};
 
 /** Dasselbe bei Projekten auf anderen PCs: Den Explorer gibt es dafür nicht, geöffnet wird eine Kopie */
 const far: Methods = {
@@ -347,26 +429,34 @@ const unsaved = (e: unknown): unknown => { if (!(e instanceof Unsaved)) throw e;
 for (const k of new Set([...kern.methods.asks, ...Object.keys(asks)])) ipcMain.handle(k, async (e, ...a) => { if (!trusted(e.sender)) throw new Error('nicht erlaubt'); try { return await run(k, a); } catch (x) { return unsaved(x); } });
 for (const k of new Set([...kern.methods.tells, ...Object.keys(tells)])) ipcMain.on(k, (e, ...a) => { if (trusted(e.sender)) try { void Promise.resolve(run(k, a)).catch(failed(k)); } catch (err) { failed(k)(err); } });
 
-/** Angeklickter Magic Link: Windows startet Werkbank mit ihm als Argument, auch wenn sie schon läuft */
+/** Angeklickter Magic Link: Windows und Linux starten Werkbank mit ihm als Argument, auch wenn sie schon läuft. macOS meldet ihn als Ereignis, beim Start womöglich noch vor „ready“ */
 let joinLink = '';
 const takeLink = (argv: string[]): void => { joinLink = argv.find((x) => /^werkbank:/i.test(x)) ?? joinLink; };
 function join(): void { if (joinLink && shown) { send('joinLink', joinLink); joinLink = ''; } }
 takeLink(process.argv.slice(1));
-if (app.isPackaged && !TEST) app.setAsDefaultProtocolClient('werkbank');
+if (mac) app.on('open-url', (e, url) => { e.preventDefault(); takeLink([url]); show(); join(); });
+if (app.isPackaged && !TEST && !linux) app.setAsDefaultProtocolClient('werkbank'); // unter Linux steht es in der .desktop-Datei des Pakets
 
 app.on('second-instance', (_e, argv) => { takeLink(argv); show(); join(); });
 app.on('window-all-closed', () => app.quit());
-app.on('before-quit', (e) => { if (!quitting) { e.preventDefault(); void quit(); } });
+if (mac) app.on('activate', show);
+app.on('before-quit', (e) => {
+  if (!quitting) { e.preventDefault(); void quit(); }
+  else if (!windows && !ended) e.preventDefault(); // end() räumt noch auf und ruft selbst noch einmal
+});
 
 void app.whenReady().then(() => {
   lap('Electron bereit');
-  Menu.setApplicationMenu(null);
+  if (!mac) Menu.setApplicationMenu(null); // am Mac baut sie sich auf, sobald die Sprache feststeht
   serveFiles(kern);
   guardWeb(WEB_PARTITION);
   kern.start(() => {
     createWindow();
     win?.webContents.once('dom-ready', () => lap('Oberfläche geladen'));
+    mendOpen(openRecording, recorded);
   });
   nativeTheme.on('updated', () => kern.refresh('settings'));
   powerMonitor.on('resume', () => kern.wakeUp());
+  if (!windows) heedSystem();
+  if (linux && app.isPackaged && !TEST && store.settings.autostart) try { renewAutostart(...autostart()); } catch (e) { console.error('Autostart:', e); }
 });

@@ -7,7 +7,11 @@
   "agentSameFolder": "Neuer Agent im selben Ordner",
   "shellSameFolder": "PowerShell im selben Ordner",
   "shellSameFolderUnix": "Shell im selben Ordner",
-  "showFolder": "Ordner im Explorer zeigen",
+  "showFolder": {
+    "win32": "Ordner im Explorer zeigen",
+    "darwin": "Ordner im Finder zeigen",
+    "linux": "Ordner im Dateimanager zeigen"
+  },
   "markSeen": "Als gesehen markieren",
   "move": "Anderem Projekt zuordnen …",
   "copyResume": "Befehl zum Fortsetzen kopieren",
@@ -26,7 +30,11 @@
   "openDefault": "Mit Standardprogramm öffnen",
   "openInBrowser": "Im Standardbrowser öffnen",
   "openFolder": "Ordner öffnen",
-  "showInExplorer": "Im Explorer zeigen",
+  "showInExplorer": {
+    "win32": "Im Explorer zeigen",
+    "darwin": "Im Finder zeigen",
+    "linux": "Im Dateimanager zeigen"
+  },
   "copyPath": "Pfad kopieren",
   "pathCopied": "Pfad kopiert",
   "toBin": "In den Papierkorb",

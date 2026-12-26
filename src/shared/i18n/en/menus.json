@@ -7,7 +7,11 @@
   "agentSameFolder": "New agent in the same folder",
   "shellSameFolder": "PowerShell in the same folder",
   "shellSameFolderUnix": "Shell in the same folder",
-  "showFolder": "Show folder in Explorer",
+  "showFolder": {
+    "win32": "Show folder in Explorer",
+    "darwin": "Show folder in Finder",
+    "linux": "Show folder in file manager"
+  },
   "markSeen": "Mark as seen",
   "move": "Move to another project…",
   "copyResume": "Copy resume command",
@@ -26,11 +30,23 @@
   "openDefault": "Open with default app",
   "openInBrowser": "Open in default browser",
   "openFolder": "Open folder",
-  "showInExplorer": "Show in Explorer",
+  "showInExplorer": {
+    "win32": "Show in Explorer",
+    "darwin": "Show in Finder",
+    "linux": "Show in file manager"
+  },
   "copyPath": "Copy path",
   "pathCopied": "Path copied",
-  "toBin": "Move to Recycle Bin",
-  "inBin": "“{name}” is in the Recycle Bin",
+  "toBin": {
+    "win32": "Move to Recycle Bin",
+    "darwin": "Move to Trash",
+    "linux": "Move to Trash"
+  },
+  "inBin": {
+    "win32": "“{name}” is in the Recycle Bin",
+    "darwin": "“{name}” is in the Trash",
+    "linux": "“{name}” is in the Trash"
+  },
   "assetRemoved": "“{name}” removed from the list",
   "meetingName": "Meeting “{name}”",
   "readMeeting": "Read the meeting notes {file}.",

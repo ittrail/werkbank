@@ -12,7 +12,7 @@ If you have no GitHub account, write to [office@ittrail.at](mailto:office@ittrai
 A useful report says:
 
 - the version you tested, or the commit when you built from source, and the operating system;
-- which part is affected: the window, a connection to another device, the recorder or the installer;
+- which part is affected: the window, a connection to another device, the recorder or a package;
 - for a connection: which side had which rights ("View only" or "Work", all or chosen projects);
 - what you did, what happened and what you expected.
 
@@ -26,8 +26,8 @@ notes name you.
 
 ## What belongs here
 
-The Windows program, the core in `src/kern`, the connections in `src/remote`, the recorder and the
-installer. The proxy, the service and the apps have their own repositories; if you are not sure
+The program with a window, the core in `src/kern`, the connections in `src/remote`, the recorder and the
+packages. The proxy, the service and the apps have their own repositories; if you are not sure
 where something belongs, report it here. Please report flaws in Claude Code to Anthropic and flaws
 in Electron, Node.js or another dependency to its maintainers.
 
@@ -40,8 +40,9 @@ sharing limits, and the limits we know of.
   Werkbank on purpose. It belongs to the public proxy run by IT-Trail GmbH and is not a secret.
   It opens no computer and decrypts nothing. It only allows the proxy to lock out old versions
   later by changing the code. The program never sends it to another proxy.
-- **Claude does not ask.** Werkbank starts Claude Code with `--dangerously-skip-permissions`
-  until you change the launch options. The README says so.
+- **Claude may work without asking.** If the launch options contain `--dangerously-skip-permissions`,
+  Claude runs commands without permission. Up to version 1.2.1 this was the default, and an update keeps
+  your options. The README says so.
 - **"Work" means full power.** A connection that may work can do everything through agents and
   terminals that the account on the other computer can, outside the shared projects too. Only
   "View only" is limited to the chosen projects. A way out of "View only" is a finding.

@@ -1,17 +1,55 @@
 {
   "missing": "Die Aufnahme-Umgebung fehlt. Installiere Werkbank neu oder führe beim Entwickeln einmal „npm run setup:recorder“ aus.",
   "crashed": "Die Aufnahme-Engine wurde unerwartet beendet. {why}",
-  "hotkey": "Strg+Alt+{key}",
+  "hotkey": {
+    "win32": "Strg+Alt+{key}",
+    "darwin": "⌃⌥{key}",
+    "linux": "Strg+Alt+{key}"
+  },
   "filterOff": "Echo- und Rauschfilter nicht verfügbar, Aufnahme läuft ohne: {why}",
   "audioFailed": "Audiogerät lässt sich nicht öffnen: {why}",
   "audioStopped": "Der Ton wird nicht mehr gespeichert: {why}",
+  "micBlocked": {
+    "win32": "Windows erlaubt Werkbank das Mikrofon nicht, deine Stimme fehlt in der Aufnahme. Erlauben kannst du es in den Windows-Einstellungen unter „Datenschutz und Sicherheit“, „Mikrofon“, auch für Desktop-Apps.",
+    "darwin": "macOS erlaubt Werkbank das Mikrofon nicht, deine Stimme fehlt in der Aufnahme. Erlauben kannst du es in den Systemeinstellungen unter „Datenschutz & Sicherheit“, „Mikrofon“.",
+    "linux": "Werkbank darf das Mikrofon nicht verwenden, deine Stimme fehlt in der Aufnahme."
+  },
+  "micFailed": "Das Mikrofon lässt sich nicht öffnen. Werkbank versucht es weiter, bis dahin fehlt deine Stimme. {why}",
+  "micLost": "„{name}“ ist ausgefallen. Bis wieder ein Mikrofon da ist, fehlt deine Stimme in der Aufnahme.",
+  "micBack": "Deine Stimme wird jetzt mit „{name}“ aufgenommen.",
+  "systemLost": "Der Ton der Gegenseite lässt sich gerade nicht aufnehmen. Werkbank versucht es weiter.",
+  "systemBack": "Der Ton der Gegenseite wird aufgenommen.",
+  "echoOff": "Das Echo der Gegenseite lässt sich mit diesem Mikrofon nicht entfernen. Die Aufnahme läuft trotzdem.",
   "saveFailed": "Die Angaben zur Aufnahme lassen sich nicht speichern: {why}",
   "videoDied": "Die Videoaufnahme von Bereich {area} ist ausgefallen. Entferne ihn und wähle ihn neu aus.",
-  "videoMissing": "Diesem Windows fehlt der Baustein, der Videos schreibt. Bereiche nimmt Werkbank darum nicht auf, Ton und Screenshots schon. Bei Windows N fügst du in den Einstellungen unter „Optionale Features“ das „Media Feature Pack“ hinzu, auf einem Server das Feature „Media Foundation“. Danach startest du den PC neu.",
+  "videoMissing": {
+    "win32": "Diesem Windows fehlt der Baustein, der Videos schreibt. Bereiche nimmt Werkbank darum nicht auf, Ton und Screenshots schon. Bei Windows N fügst du in den Einstellungen unter „Optionale Features“ das „Media Feature Pack“ hinzu, auf einem Server das Feature „Media Foundation“. Danach startest du den PC neu.",
+    "darwin": "Auf diesem PC fehlt der Baustein, der Videos schreibt. Bereiche nimmt Werkbank darum nicht auf, Ton und Screenshots schon.",
+    "linux": "Auf diesem PC fehlt der Baustein, der Videos schreibt. Bereiche nimmt Werkbank darum nicht auf, Ton und Screenshots schon."
+  },
   "videoFailed": "Video {id} wurde abgebrochen: {why}",
   "nameEmpty": "Der Name darf nicht leer sein.",
   "nameChars": "Nicht erlaubt sind: {chars}",
   "nameEnd": "Der Name darf nicht mit Punkt oder Leerzeichen enden.",
   "renameTaken": "Umbenennen fehlgeschlagen: „{name}“ existiert bereits.",
-  "renameFailed": "Umbenennen fehlgeschlagen: {why}"
+  "renameFailed": "Umbenennen fehlgeschlagen: {why}",
+  "area": "Bereich {n}",
+  "important": "⚑ Wichtig  {time}",
+  "importantOver": "⚑ Wichtig beendet ({time})",
+  "importantNeedsRecording": "Wichtiges markierst du während einer Aufnahme",
+  "shotNeedsRecording": "Screenshots machst du während einer Aufnahme",
+  "selectVideo": "Videobereich aufziehen",
+  "selectShot": "Screenshot: Bereich aufziehen",
+  "selectHelp": "Klick ohne Ziehen = ganzer Bildschirm   ·   Esc oder rechte Maustaste = Abbrechen",
+  "fileClock": "Alle Zeitangaben t / *_offset_s sind Sekunden seit t0 (Aufnahmestart). Absolute Zeit = t0_epoch + t.",
+  "fileCoords": "Alle Koordinaten sind virtuelle Bildschirmkoordinaten in physischen Pixeln (gleiches System für Videobereiche und Screenshots).",
+  "fileAttention": "Als wichtig markierte Abschnitte. start/end = Sekunden seit t0, end = null solange aktiv.",
+  "fileShot": "t = Zeitpunkt des Tastendrucks (Sekunden seit t0). Annotationskoordinaten sind Pixel im Bild; Bildschirmposition = region.x + x, region.y + y.",
+  "fileVideoCoords": "region = virtuelle Bildschirmkoordinaten in physischen Pixeln. Videopixel (px, py) = Bildschirm (region.x + px, region.y + py); Bildschirmpunkt (sx, sy) = Videopixel (sx - region.x, sy - region.y).",
+  "fileVideoCoordsScaled": "region = virtuelle Bildschirmkoordinaten in physischen Pixeln. Der Bereich ist größer, als H.264 erlaubt, darum ist das Video um den Faktor scale = {scale} verkleinert: Videopixel (px, py) = Bildschirm (region.x + px / scale, region.y + py / scale); Bildschirmpunkt (sx, sy) = Videopixel ((sx - region.x) * scale, (sy - region.y) * scale).",
+  "fileVideoSync": "Videozeit v (s) entspricht Sitzungszeit t = start_offset_s + v.",
+  "fileVideoCodec": "H.264 (WebCodecs), variable Bildrate",
+  "fileAudioSync": "Sample i liegt bei t = start_offset_s + i / sample_rate (Sekunden seit t0).",
+  "selectWindow": "Werkbank Bereichsauswahl",
+  "badgeWindow": "Werkbank Hinweis"
 }
