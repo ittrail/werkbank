@@ -97,8 +97,17 @@
   "meetingRecord": "Aufnahme starten",
   "meetingsEmpty": "Noch kein Meeting",
   "meetingsEmptyText": "Nimm Ton, Bildschirmbereiche und Screenshots auf, oder nur eines davon. Danach gibst du das Protokoll einem Agent.",
-  "meetingsEmptyLink": "Aufnehmen kann Werkbank bisher nur unter Windows. Liegt der Ordner einer Aufnahme auf diesem PC, verknüpfe ihn. Dann spielst du sie hier ab und gibst das Protokoll einem Agent.",
-  "meetingsEmptyFar": "Aufnehmen kann Werkbank bisher nur unter Windows. Was auf {name} aufgenommen wird, erscheint hier von selbst.",
+  "meetingsWayland": "Aufnehmen kann Werkbank unter Linux bisher nur mit X11, diese Sitzung läuft mit Wayland.",
+  "meetingsEmptyLink": {
+    "win32": "Liegt der Ordner einer Aufnahme auf diesem PC, verknüpfe ihn. Dann spielst du sie hier ab und gibst das Protokoll einem Agent.",
+    "darwin": "Aufnehmen kann Werkbank am Mac noch nicht. Liegt der Ordner einer Aufnahme auf diesem PC, verknüpfe ihn. Dann spielst du sie hier ab und gibst das Protokoll einem Agent.",
+    "linux": "Aufnehmen kann Werkbank unter Linux bisher nur mit X11, diese Sitzung läuft mit Wayland. Liegt der Ordner einer Aufnahme auf diesem PC, verknüpfe ihn. Dann spielst du sie hier ab und gibst das Protokoll einem Agent."
+  },
+  "meetingsEmptyFar": {
+    "win32": "Was auf {name} aufgenommen wird, erscheint hier von selbst.",
+    "darwin": "Aufnehmen kann Werkbank am Mac noch nicht. Was auf {name} aufgenommen wird, erscheint hier von selbst.",
+    "linux": "Aufnehmen kann Werkbank unter Linux bisher nur mit X11, diese Sitzung läuft mit Wayland. Was auf {name} aufgenommen wird, erscheint hier von selbst."
+  },
   "videos": {
     "one": "{n} Video",
     "other": "{n} Videos"

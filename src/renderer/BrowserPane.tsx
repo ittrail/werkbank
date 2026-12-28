@@ -70,7 +70,7 @@ export function BrowserPane({ params, api: panel }: IDockviewPanelProps<{ url: s
     };
   }, []);
   const go = (u: string) => { const v = u.trim(); if (!v) return; setTyped(null); tried.current = ''; load(/^[a-z]+:\/\//i.test(v) ? v : /^(localhost|\d+\.\d+)/.test(v) ? `http://${v}` : /\.[a-z]{2,}/i.test(v) ? `https://${v}` : `https://duckduckgo.com/?q=${encodeURIComponent(v)}`); };
-  const page = /^wb:\/\/asset\/(.+)/.exec(url)?.[1], file = unixPath(url), shown = page ? s.assets.find((a) => a.id === decodeURIComponent(page))?.name ?? '' : (file || decodeURI(url.replace(/^file:\/\/\//, ''))).replace(/\/$/, '');
+  const page = /^wb:\/\/asset\/(.+)/.exec(url)?.[1], inFolder = /^wb:\/\/file\/[^/]+\/([^/?#]+)/.exec(url)?.[1], file = unixPath(url), shown = inFolder ? decodeURIComponent(inFolder) : page ? s.assets.find((a) => a.id === decodeURIComponent(page))?.name ?? '' : (file || decodeURI(url.replace(/^file:\/\/\//, ''))).replace(/\/$/, '');
   return (
     <div className="pane browser">
       <div className="pane-head">

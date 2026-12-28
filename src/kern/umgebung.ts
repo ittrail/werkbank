@@ -57,7 +57,7 @@ export interface KernEvents {
   /** Geänderte Teile des gemischten Standes */
   patch?(p: Partial<State>): void;
   /** left wie bei Api.onTermData */
-  termData?(ptyId: string, data: string, left?: number): void;
+  termData?(ptyId: string, data: string, left?: number, whole?: boolean): void;
   termExit?(e: TermExit): void;
   termInfo?(t: TermInfo): void;
   /** Jemand bestimmt die Größe dieses Terminals; mine = sie gehört wieder diesem Fenster */

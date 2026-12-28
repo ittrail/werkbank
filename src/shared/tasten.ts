@@ -9,20 +9,20 @@ let own: PeerSystem | undefined;
 export const setSystem = (s: PeerSystem): void => { own = s; };
 export const getSystem = (): PeerSystem => own ?? (typeof process === 'object' && (process.platform === 'darwin' || process.platform === 'linux') ? process.platform : 'win32');
 
-export type Shortcut = 'jump' | 'next' | 'home' | 'pane' | 'nextTab' | 'prevTab' | 'tab' | 'closeTab' | 'reopen' | 'split' | 'sidebar' | 'new' | 'find' | 'bigger' | 'smaller' | 'normal' | 'keys' | 'settings';
+export type Shortcut = 'jump' | 'next' | 'home' | 'pane' | 'nextTab' | 'prevTab' | 'tab' | 'closeTab' | 'reopen' | 'split' | 'view' | 'sidebar' | 'new' | 'find' | 'bigger' | 'smaller' | 'normal' | 'keys' | 'settings';
 type Mod = 'ctrl' | 'cmd' | 'shift' | 'alt';
 /** Zusatztasten und Taste; `shift?` heißt: mit und ohne. Die erste Zeile je Name steht in Menüs und Hinweisen, die übrigen gelten auch */
 type Combo = [...(Mod | 'shift?')[], string];
 
 const PC: Record<Shortcut, Combo[]> = {
   jump: [['ctrl', 'space']], next: [['ctrl', 'shift', 'space']], home: [['ctrl', 'shift', 'H']], pane: [['shift?', 'F6'], ['ctrl', 'shift?', 'F6']],
-  nextTab: [['ctrl', 'Tab']], prevTab: [['ctrl', 'shift', 'Tab']], tab: [['ctrl', 'oneToNine']], closeTab: [['ctrl', 'shift', 'W']], reopen: [['ctrl', 'shift', 'T']], split: [['ctrl', 'shift', 'E']],
+  nextTab: [['ctrl', 'Tab']], prevTab: [['ctrl', 'shift', 'Tab']], tab: [['ctrl', 'oneToNine']], closeTab: [['ctrl', 'shift', 'W']], reopen: [['ctrl', 'shift', 'T']], split: [['ctrl', 'shift', 'E']], view: [['ctrl', 'shift', 'L']],
   sidebar: [['ctrl', 'shift', 'B']], new: [['ctrl', 'shift', 'N']], find: [['ctrl', 'shift', 'F']], bigger: [['ctrl', 'shift?', '+'], ['ctrl', 'shift?', '=']], smaller: [['ctrl', 'shift?', '-']], normal: [['ctrl', 'shift?', '0']],
   keys: [['F1']], settings: [],
 };
 const MAC: Record<Shortcut, Combo[]> = {
   jump: [['cmd', 'K']], next: [['cmd', 'shift', 'K']], home: [['cmd', 'shift', 'H']], pane: [['F6'], ['cmd', 'alt', 'ArrowRight']],
-  nextTab: [['ctrl', 'Tab']], prevTab: [['ctrl', 'shift', 'Tab']], tab: [['cmd', 'oneToNine']], closeTab: [['cmd', 'W']], reopen: [['cmd', 'shift', 'T']], split: [['cmd', 'D']],
+  nextTab: [['ctrl', 'Tab']], prevTab: [['ctrl', 'shift', 'Tab']], tab: [['cmd', 'oneToNine']], closeTab: [['cmd', 'W']], reopen: [['cmd', 'shift', 'T']], split: [['cmd', 'D']], view: [['cmd', 'L']],
   sidebar: [['cmd', 'B']], new: [['cmd', 'N']], find: [['cmd', 'F']], bigger: [['cmd', 'shift?', '+'], ['cmd', 'shift?', '=']], smaller: [['cmd', 'shift?', '-']], normal: [['cmd', '0']],
   keys: [['cmd', 'shift?', '/'], ['F1']], // auf deutschen Tastaturen liegt / auf Umschalt+7
   settings: [['cmd', ',']],

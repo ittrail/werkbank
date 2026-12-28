@@ -16,3 +16,4 @@ export { default as remote } from './remote.json';
 export { default as usage } from './usage.json';
 export { default as plan } from './plan.json';
 export { default as shot } from './shot.json';
+export { default as files } from './files.json';

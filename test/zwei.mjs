@@ -1,5 +1,6 @@
 // Praxistest mit zwei echten Werkbanken und einem echten Proxy auf diesem PC: Büro (deutsch) und Notebook (englisch).
 // Aufruf: node test/zwei.mjs [Arbeitsordner] [--claude] [--aufnahme] [--proxy=https://…] [--code-datei=…]   Der Proxy liegt als Repo daneben (../werkbank-proxy oder WERKBANK_PROXY), gebaut sein muss er nicht
+// WERKBANK_EXE_DE=<Werkbank.exe> oder WERKBANK_EXE_EN nimmt für das Büro oder das Notebook ein anderes Programm, etwa das der vorigen Fassung.
 // --aufnahme prüft nur das Koppeln und eine Aufnahme für ein entferntes Projekt, --kurz hört nach dem Terminal auf.
 // Beide lesen denselben Claude-Verlauf dieses PCs; entfernte Dinge sind an der vorangestellten Kennung zu erkennen.
 import { spawn } from 'node:child_process';
@@ -27,7 +28,7 @@ const freePort = () => new Promise((r) => { const s = net.createServer().listen(
 class Bench {
   constructor(name, lang) { this.name = name; this.lang = lang; this.data = path.join(dir, name); fs.mkdirSync(this.data, { recursive: true }); this.log = []; }
   async start() {
-    Object.assign(this, await startApp(this.data, { WERKBANK_LANG: this.lang }));
+    Object.assign(this, await startApp(this.data, { WERKBANK_LANG: this.lang }, process.env[`WERKBANK_EXE_${this.lang.toUpperCase()}`]));
     return this;
   }
   api(m, ...a) { return this.page.evaluate(([m, a]) => window.werkbank[m](...a), [m, a]); }

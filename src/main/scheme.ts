@@ -6,20 +6,29 @@ import type { HostFile } from '../remote/types';
 import { peerOf } from '../shared/peer';
 
 export function registerScheme(): void {
-  protocol.registerSchemesAsPrivileged([{ scheme: 'wb', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
+  protocol.registerSchemesAsPrivileged([{ scheme: 'wb', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }]);
 }
 
 export function serveFiles(kern: Kern): void {
   protocol.handle('wb', async (req) => {
     try {
       const u = new URL(req.url), [first, ...rest] = u.pathname.slice(1).split('/').map(decodeURIComponent), kind = u.hostname, range = req.headers.get('range') ?? undefined;
-      if (kind !== 'asset' && kind !== 'thumb' && kind !== 'meeting') return gone();
+      if (kind !== 'asset' && kind !== 'thumb' && kind !== 'meeting' && kind !== 'file') return gone();
       const id = kind === 'meeting' ? Buffer.from(first, 'base64url').toString('utf8') : first, rel = rest.join('/') || undefined;
-      if (!peerOf(id)) { const f = await kern.file(kind, id, rel); return f ? answer(f, range) : gone(); }
+      if (!peerOf(id)) { const f = await kern.file(kind, id, rel); return f ? open(answer(f, range)) : gone(); }
       const f = await kern.hub.fileOf(kind, id, rel, range);
-      return new Response(web(f.body), { status: f.status, headers: { 'content-type': f.type, 'content-length': String(f.length), 'accept-ranges': 'bytes', ...(f.range ? { 'content-range': f.range } : {}) } });
+      return open(new Response(web(f.body), { status: f.status, headers: { 'content-type': f.type, 'content-length': String(f.length), 'accept-ranges': 'bytes', ...(f.range ? { 'content-range': f.range } : {}) } }));
     } catch { return gone(); }
   });
+}
+/** Die Oberfläche liest 3D-Modelle mit fetch, von file:// aus also über Grenzen. Seiten im eingebauten Browser kennen wb:// nicht: Ihre Sitzungen haben eigene Speicher */
+function open(r: Response): Response {
+  const h = r.headers;
+  h.set('access-control-allow-origin', '*');
+  // Was hier herauskommt, ist Inhalt und nie eine Seite von Werkbank, auch wenn eine Gegenstelle es so nennt. HTML zeigt nur der eingebaute Browser, in seiner eigenen Welt
+  if (/html|xhtml|javascript|^(text|application)\/xml/i.test(h.get('content-type') ?? '')) h.set('content-type', 'text/plain; charset=utf-8');
+  h.set('x-content-type-options', 'nosniff'); h.set('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+  return r;
 }
 const gone = (): Response => new Response(null, { status: 404 });
 const web = (s: NodeJS.ReadableStream): ReadableStream => Readable.toWeb(s as Readable) as unknown as ReadableStream;

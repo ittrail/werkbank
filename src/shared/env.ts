@@ -4,6 +4,14 @@ const OUTER = /^(TERM_PROGRAM(_VERSION)?|TERM_SESSION_ID|TMUX(_PANE)?|STY|WINDOW
 export const WINDOWS_11 = 26200;
 /** Build aus einer Angabe wie „10.0.26200“, 0 = nicht Windows */
 export const windowsBuild = (platform: string, version: string): number => (platform === 'win32' ? Number(/^\d+\.\d+\.(\d+)/.exec(version)?.[1]) || WINDOWS_11 : 0);
+/** Kann Werkbank an diesem PC aufnehmen? wayland = Linux ja, aber nicht in dieser Sitzung */
+export type Recording = 'yes' | 'wayland' | 'no';
+/** Unter Linux nur mit X11: Wayland verrät keinem Programm, wo seine Fenster liegen, und gibt den Bildschirm nur nach einer eigenen Frage her. Am Mac bleibt es zu, bis es dort geprüft ist; WERKBANK_RECORD öffnet es dafür */
+export function recording(platform: string, env: Record<string, string | undefined>): Recording {
+  if (platform === 'win32') return 'yes';
+  if (platform === 'linux') return env.XDG_SESSION_TYPE === 'wayland' || (!!env.WAYLAND_DISPLAY && env.XDG_SESSION_TYPE !== 'x11') ? 'wayland' : 'yes';
+  return platform === 'darwin' && !!env.WERKBANK_RECORD ? 'yes' : 'no';
+}
 /**
  * Umgebung ohne die Variablen einer umgebenden Claude-Sitzung, sonst hält sich die neue für eine untergeordnete.
  * extra kommt von System.env(): Ein Dienst hat ein karges PATH, mit dem Claude weder git noch node fände.

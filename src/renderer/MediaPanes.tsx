@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { t, tx, type Msg } from '../shared/i18n';
 import { bare, peerOf } from '../shared/peer';
@@ -10,8 +10,10 @@ import { api, showDialog, showMenu, toast, useStore, wb, isDemo } from './store'
 import { openProject } from './dock-api';
 import { clean, giveAsset, giveMeeting } from './menus';
 import { Markdown } from './Markdown';
-import { bytes, clock, dateTime } from './format';
-import { RECORD_KEYS } from './system';
+import { viewOf } from './files';
+import { FileView } from './FileView';
+import { bytes, clock, dateTime, fileUrl } from './format';
+import { hearsOthers, isWindows, RECORD_KEYS } from './system';
 import { PeerName } from './RemotePane';
 import { rightsOf, whyNot } from './rights';
 
@@ -19,27 +21,17 @@ import { rightsOf, whyNot } from './rights';
 
 export function AssetPane({ params }: IDockviewPanelProps<{ assetId: string }>) {
   const { state: s } = useStore();
-  const a = s.assets.find((x) => x.id === params.assetId);
-  const [text, setText] = useState<string | null>(null), [zoom, setZoom] = useState(false);
-  const isText = a && ['markdown', 'text', 'table'].includes(a.kind), r = rightsOf(params.assetId);
-  useEffect(() => { if (isText && r.online) void api.assetText(a!.id).then(setText); }, [a?.id, a?.at, isText, r.online]);
-  if (!r.online && text === null) return <div className="pane"><Empty title={t('remote.farAwayTitle', { name: r.pc })}>{t('media.farFile')}</Empty></div>;
-  if (!a) return <div className="pane"><Empty title={t('media.assetGone')}>{t('media.assetGoneText')}</Empty></div>;
-  const src = wb(`asset/${encodeURIComponent(a.id)}`);
+  const a = s.assets.find((x) => x.id === params.assetId), r = rightsOf(params.assetId);
+  const read = useCallback(() => api.assetText(params.assetId), [params.assetId]);
+  if (!a) return <div className="pane">{r.online ? <Empty title={t('media.assetGone')}>{t('media.assetGoneText')}</Empty> : <Empty title={t('remote.farAwayTitle', { name: r.pc })}>{t('media.farFile')}</Empty>}</div>;
+  const p = s.projects.find((x) => x.id === a.projectId), key = encodeURIComponent(a.id), open = r.online ? () => api.openAsset(a.id) : undefined;
   return (
     <div className="pane">
-      <div className="pane-head"><Token p={s.projects.find((p) => p.id === a.projectId)} size={20} /><strong className="ellipsis">{a.name}</strong><span className="soft">{[a.by !== 'du' ? t('media.fromClaude') : r.far ? t('media.fromThere', { name: r.pc }) : t('media.fromYou'), dateTime(a.at), a.size && bytes(a.size)].filter(Boolean).join(', ')}</span><span className="grow" />
-        <PeerName p={s.projects.find((p) => p.id === a.projectId)} />{r.online && <><Button kind="quiet" icon="give" onClick={() => giveAsset(a)}>{t('media.giveAgent')}</Button>{!r.far && <IconButton n="folder" label={t('media.showInExplorer')} onClick={() => api.revealAsset(a.id)} />}<IconButton n="external" label={t(r.far ? 'menus.openCopy' : 'media.openDefault')} onClick={() => api.openAsset(a.id)} /></>}</div>
-      {a.kind === 'image' && <div className={`stage ${zoom ? 'zoom' : ''}`}><button onClick={() => setZoom(!zoom)} title={t(zoom ? 'media.fit' : 'media.actualSize')}><img src={src} alt={a.name} /></button></div>}
-      {a.kind === 'video' && <div className="stage"><video src={src} controls /></div>}
-      {a.kind === 'audio' && <div className="stage"><audio src={src} controls /></div>}
-      {isText && <div className="reader-scroll" tabIndex={0}><div className="reader-col doc">{text === null ? <p className="note">{t('media.reading')}</p> : a.kind === 'markdown' ? <Markdown text={text} projectId={a.projectId} /> : a.kind === 'table' ? <Csv text={text} /> : <pre>{text}</pre>}</div></div>}
+      <FileView lead={<Token p={p} size={20} />} note={[a.by !== 'du' ? t('media.fromClaude') : r.far ? t('media.fromThere', { name: r.pc }) : t('media.fromYou'), dateTime(a.at), a.size && bytes(a.size)].filter(Boolean).join(', ')}
+        f={{ id: a.id, asset: a.id, projectId: a.projectId, name: a.name, path: a.path, view: viewOf(a.name, a.kind), size: a.size, at: a.at, src: wb(`asset/${key}?v=${Math.round(a.at)}`), page: r.far ? `wb://asset/${key}` : fileUrl(a.path), read: r.online ? read : undefined, open }}
+        actions={<><PeerName p={p} />{r.online && <><Button kind="quiet" icon="give" title={t('media.giveAgent')} onClick={() => giveAsset(a)}>{t('media.giveAgent')}</Button>{!r.far && <IconButton n="folder" label={t('media.showInExplorer')} onClick={() => api.revealAsset(a.id)} />}<IconButton n="external" label={t(r.far ? 'menus.openCopy' : 'media.openDefault')} onClick={() => api.openAsset(a.id)} /></>}</>} />
     </div>
   );
-}
-function Csv({ text }: { text: string }) {
-  const rows = useMemo(() => { const sep = (text.split('\n')[0].match(/;/g)?.length ?? 0) > 0 ? ';' : text.includes('\t') ? '\t' : ','; return text.split(/\r?\n/).filter(Boolean).slice(0, 1000).map((l) => l.split(sep).map((c) => c.replace(/^"|"$/g, ''))); }, [text]);
-  return <table className="table"><thead><tr>{rows[0]?.map((c, i) => <th key={i}>{c}</th>)}</tr></thead><tbody>{rows.slice(1).map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody></table>;
 }
 
 /* -------------------------------------------------------------- Meeting ansehen */
@@ -132,7 +124,7 @@ export function RecorderPane({ params }: IDockviewPanelProps<{ projectId: string
   const set = (x: Partial<RecorderOptions>) => api.saveSettings({ recorder: { ...o, ...x } });
   // Leer = Standardgerät, „-“ = bewusst ohne. Gibt es gar kein Gerät, bleibt die Wahl von früher stehen
   // Der neue Recorder nimmt alles auf, was der PC abspielt: Da gibt es nur mit oder ohne
-  const loop = o.loopback === '-' ? '' : r.neu ? 'alles' : r.loopbacks.includes(o.loopback) ? o.loopback : r.defaultLoopback, mic = o.mic === '-' ? '' : r.mics.includes(o.mic) ? o.mic : r.defaultMic;
+  const loop = o.loopback === '-' || !hearsOthers() ? '' : r.neu ? 'alles' : r.loopbacks.includes(o.loopback) ? o.loopback : r.defaultLoopback, mic = o.mic === '-' ? '' : r.mics.includes(o.mic) ? o.mic : r.defaultMic;
   const silent = !loop && !mic;
   const start = () => { if (!r.neu) api.saveSettings({ recorder: { ...o, loopback: loop || (r.loopbacks.length ? '-' : o.loopback), mic: mic || (r.mics.length ? '-' : o.mic) } }); api.recorderStart(pid); };
   if (r.error) return <div className="pane"><Empty title={t('media.recorderDown')} action={<Button onClick={() => api.recorderOpen()}>{t('media.recorderRetry')}</Button>}>{tx(r.error)}</Empty></div>;
@@ -158,15 +150,15 @@ export function RecorderPane({ params }: IDockviewPanelProps<{ projectId: string
         </div>
         <aside className="rec-side" aria-label={t('media.options')}>
           <fieldset disabled={r.recording || !r.running}><legend>{t('media.sound')}</legend>
-            {r.neu ? <><Check on={!!loop} set={(v) => set({ loopback: v ? '' : '-' })}>{t('media.otherSide')}</Check><p className="soft">{t('media.otherSideAll')}</p></> : <label className="field"><span>{t('media.otherSide')}</span><select value={loop} onChange={(e) => set({ loopback: e.target.value || '-' })}><option value="">{t('media.dontRecord')}</option>{r.loopbacks.map((x) => <option key={x} value={x}>{x.replace(/ \[Loopback\]$/, '')}</option>)}</select></label>}
+            {!hearsOthers() ? <p className="soft">{t('media.otherSideNot')}</p> : r.neu ? <><Check on={!!loop} set={(v) => set({ loopback: v ? '' : '-' })}>{t('media.otherSide')}</Check><p className="soft">{t('media.otherSideAll')}</p></> : <label className="field"><span>{t('media.otherSide')}</span><select value={loop} onChange={(e) => set({ loopback: e.target.value || '-' })}><option value="">{t('media.dontRecord')}</option>{r.loopbacks.map((x) => <option key={x} value={x}>{x.replace(/ \[Loopback\]$/, '')}</option>)}</select></label>}
             {r.recording && loop && <Level v={r.levelSystem} label={t('media.otherSideLevel')} />}
             <label className="field"><span>{t('media.yourVoice')}</span><select value={mic} onChange={(e) => set({ mic: e.target.value || '-' })}><option value="">{t('media.dontRecord')}</option>{r.mics.map((x) => <option key={x}>{x}</option>)}</select></label>
             {r.recording && mic && <Level v={r.levelMic} label={t('media.yourVoiceLevel')} />}
             {!r.neu && <label className="field"><span>{t('media.format')}</span><select value={o.format} onChange={(e) => set({ format: e.target.value as 'mp3' | 'wav' })}><option value="mp3">{t('media.formatMp3')}</option><option value="wav">{t('media.formatWav')}</option></select></label>}
-            <Check on={o.aec} set={(v) => set({ aec: v })}>{t('media.echo')}</Check><Check on={o.noise} set={(v) => set({ noise: v })}>{t('media.noise')}</Check></fieldset>
+            {hearsOthers() && <Check on={o.aec} set={(v) => set({ aec: v })}>{t('media.echo')}</Check>}<Check on={o.noise} set={(v) => set({ noise: v })}>{t('media.noise')}</Check></fieldset>
           <fieldset disabled={r.recording || !r.running}><legend>{t(r.neu ? 'media.picture' : 'media.pictureInput')}</legend>
             <label className="field inline"><span>{t('media.fps')}</span><input type="number" min={1} max={30} value={o.fps} onChange={(e) => set({ fps: Math.max(1, Math.min(30, Number(e.target.value) || 10)) })} /></label>
-            <Check on={o.cursor} set={(v) => set({ cursor: v })}>{t('media.cursor')}</Check>
+            {isWindows() ? <Check on={o.cursor} set={(v) => set({ cursor: v })}>{t('media.cursor')}</Check> : <p className="soft">{t('media.cursorAlways')}</p>}
             {!r.neu && <Check on={o.inputLog} set={(v) => set({ inputLog: v })}>{t('media.inputLog')}</Check>}
             {!r.neu && o.inputLog && <p className="warn">{t('media.inputLogWarn')}</p>}
             {!r.neu && r.recording && o.inputLog && <p className="soft">{t('media.inputCount', r.inputs)}</p>}</fieldset>

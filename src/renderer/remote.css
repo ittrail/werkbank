@@ -5,7 +5,7 @@
 /* Heller Kern, dunkler Ring: auf Emaille trägt der Kern, auf heller Auswahl und gelbem Zettel der Ring. */
 .peer-dot { flex: none; display: block; border-radius: 50%; background: #E9EDE6; box-shadow: 0 0 0 1.5px #131A16; }
 .token > .peer-dot, .hang > .peer-dot { position: absolute; z-index: 1; right: 0; bottom: 0; }
-.peer-name { flex: none; max-width: 100%; display: inline-flex; align-items: center; gap: 7px; padding-left: 2px; }
+.peer-name { flex: none; max-width: 100%; overflow-wrap: anywhere; display: inline-flex; align-items: center; gap: 7px; padding-left: 2px; }
 .peer-line { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 24px; }
 /* Dort, wo sonst Knöpfe oder die Eingabe stünden: der Satz, warum hier nichts zu tun ist */
 .far-why { max-width: 42ch; color: var(--ink2); font-size: 13px; text-wrap: pretty; }

@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { gespraech } from './gespraech.mjs';
 import { launch, openView, serve, VIEWS, viewsOf } from './vorschau.mjs';
 
 const LIB = process.env.WEBPRUEFUNG;
@@ -17,13 +18,14 @@ const EXCEPTIONS = [
   { regel: 'tastatur/', text: /Terminal input/, grund: 'Tab gehört im Terminal dem Programm darin; F6 und Strg+Tab führen hinaus' },
   { regel: 'wcag-1.4.12/textabstand', text: /^((div\.side-scroll|(strong|span|button)\.[\w-]*)(, )?)+$/, grund: 'Einzeilige Namen in Listen und Tabs kürzen mit …; der volle Name steht im Tooltip und nach dem Öffnen. Die Projektliste rollt senkrecht, sobald sie nicht mehr hineinpasst' },
   { regel: 'tastatur/falle', text: /^input „“$/, ansicht: /^(verbrauchFrei|zeitplanEinmal)$/, grund: 'Datumsfeld des Browsers: Tag, Monat, Jahr und Kalender sind vier Halte im selben Feld, danach geht es weiter (nachgezählt)' },
+  { regel: 'tastatur/falle', text: /^audio „/, grund: 'Die Kette nimmt den Fokus nach jedem Halt weg und setzt ihn neu, damit beginnen die Knöpfe im Abspieler des Browsers von vorn. Ohne das führt Tab hinaus, das prüft gespraech.mjs' },
   { regel: 'tastatur/sprungmarke', ansicht: /^(bildWeg|zeitplanNeu|zeitplanEinmal|neu|aufraeumen|einstellungen|projekt|geben|kontakt|holen|tasten|neuFern|neuVerboten|bearbeitenFern|farbeFern|gebenFern|beitreten|ziffernGast|warten)$/, grund: 'Offener Dialog: Der Fokus bleibt zu Recht darin, die Sprungmarke gehört zur Seite dahinter' },
   { regel: 'aufbau/klickziel', text: /^1 unter 24px: Terminal input \d+×\d+$/, grund: 'Unsichtbares Hilfsfeld von xterm an der Schreibmarke; angeklickt wird die ganze Terminalfläche' },
   { regel: 'ibm/target_spacing_sufficient', text: /<input type="checkbox"/, grund: 'Klickziel ist die ganze Zeile der Projektauswahl (label, 34 px hoch), nicht nur das Kästchen' },
   { regel: 'impeccable/content-hidden-at-rest', grund: 'Gemeint ist der Inhalt der Tabs im Hintergrund; sie sind mit einem Klick da' },
   { regel: 'impeccable/low-contrast', text: /@ (li\.project|div\.side-head|div\.pegs|section|span\.line-account)/, ansicht: /^(zeitplanNeu|zeitplanEinmal|neu|aufraeumen|einstellungen|projekt|geben|kontakt|holen|tasten|neuFern|neuVerboten|bearbeitenFern|farbeFern|gebenFern|beitreten|ziffernGast|warten)$/, grund: 'Text hinter der Abdunklung eines offenen Dialogs, absichtlich zurückgenommen und nicht bedienbar' },
   { regel: 'impeccable/cramped-padding', text: /row/, grund: 'Die Zeile ist Hintergrund, der Knopf darin füllt sie aus und zentriert seinen Inhalt selbst' },
-  { regel: 'impeccable/text-occlusion', text: /covered by an opaque element \(input\)/, ansicht: /^finden$/, grund: 'Das Suchfeld liegt über dem rollenden Verlauf, welche Zeile gerade darunter steht, ist Zufall; dass jeder Treffer frei daneben oder darunter steht, prüft treffer() weiter unten' },
+  { regel: 'impeccable/text-occlusion', text: /covered by an opaque element \(input\)|on an opaque layer \(search\.find\)/, ansicht: /^finden$/, grund: 'Das Suchfeld liegt über dem rollenden Verlauf, welche Zeile gerade darunter steht, ist Zufall; dass jeder Treffer frei daneben oder darunter steht, prüft treffer() weiter unten' },
   { regel: 'impeccable/side-tab', text: /sign/, grund: 'Die untere Kante ist die Stärke des gelben Schildes über seine ganze Breite, wie bei „Braucht dich“, kein farbiger Zierstreifen' },
   { regel: 'impeccable/nested-cards', text: /div\.sides[ .].* div\.wall/, grund: 'Die Lochwand ist die Fläche der Gegenstelle selbst, randlos eingelassen wie auf der Tafel, keine Karte in der Karte' },
 ];
@@ -49,6 +51,8 @@ async function verdeckt(page, melde, wo) {
       const x = r.left + Math.min(r.width / 2, 40), y = r.top + r.height / 2; let clipped = x < 0 || y < 0 || x > innerWidth || y > innerHeight;
       for (let p = e; p && !clipped; p = p.parentElement) if (getComputedStyle(p).overflow !== 'visible') { const c = p.getBoundingClientRect(); clipped = x < c.left || x > c.right || y < c.top || y > c.bottom - 1; } // genau auf der Kante rundet der Browser zum Nachbarn
       const o = clipped ? null : document.elementFromPoint(x, y);
+      // Das Suchfeld liegt über dem rollenden Verlauf, siehe EXCEPTIONS; ob ein Treffer darunter steht, prüft treffer()
+      if (o?.closest('.find') && e.closest('.reader-scroll')) continue;
       if (o && o !== e && !e.contains(o) && !o.contains(e) && !o.closest('.tip')) out.push(`„${n.data.trim().slice(0, 40)}“ unter ${o.tagName.toLowerCase()}.${o.className}`);
     }
     for (const t of document.querySelectorAll('.tip')) t.style.pointerEvents = '';
@@ -138,6 +142,62 @@ async function schreibfeld(page, melde, wo) {
   for (const over of await page.locator('.composer textarea:visible').evaluateAll((l) => l.filter((a) => !a.value).map((a) => a.scrollHeight - a.clientHeight))) if (over > 0) melde('fehler', 'schreibfeld/rollbalken', `${over} px zu niedrig`, wo);
 }
 
+/** Der Ordner eines Projekts: Tasten im Baum, Änderungen ohne Flackern, Filter, Kopieren über die Grenzen dessen, was gerade gezeichnet ist, große Dateien und ein PC, der weggeht. Was im Ordner liegt, ändert __ordner in demo.ts */
+async function ordnerBaum(page, melde, wo) {
+  const want = (name, is, ok) => { if (!ok) melde('fehler', `dateien/${name}`, JSON.stringify(is)?.slice(0, 200) ?? 'nichts', wo); };
+  const tree = page.locator('.file-tree'), key = async (...k) => { for (const x of k) await page.keyboard.press(x); await page.waitForTimeout(60); await page.evaluate(() => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f)))); };
+  const at = () => page.evaluate(() => { const t = document.querySelector('.file-tree'), e = document.getElementById(t.getAttribute('aria-activedescendant')), r = e?.getBoundingClientRect(), b = t.getBoundingClientRect(); return { name: e?.querySelector('.name').textContent, open: e?.getAttribute('aria-expanded'), seen: !!r && r.top >= b.top - 1 && r.bottom <= b.bottom + 1, focus: document.activeElement === t }; });
+  const step = async (name, keys, is, open = null) => { await key(...keys); const a = await at(); want(name, a, a.name === is && a.open === open && a.seen && a.focus); };
+  const names = () => page.locator('.file-row .name').allTextContents(), head = () => page.locator('.file-head strong').textContent(), back = async () => { await page.evaluate(() => dispatchEvent(new Event('focus'))); await page.waitForTimeout(150); };
+  const change = (list) => page.evaluate((list) => { window.__ordner = (rel) => list[rel]; }, list), en = lang === 'en';
+  await tree.focus();
+  await step('pos1', ['Home'], '.git', 'false'); await step('ende', ['End'], en ? 'Shift log.pdf' : 'Schichtprotokoll.pdf');
+  await step('buchstaben', ['Home', 'w', 'e'], 'web', 'false'); await page.waitForTimeout(750);
+  await step('auf', ['ArrowRight'], 'web', 'true'); await step('hinein', ['ArrowRight'], 'index.html'); await step('hinaus', ['ArrowLeft'], 'web', 'true'); await step('zu', ['ArrowLeft'], 'web', 'false');
+  await key('ArrowUp', 'Enter'); want('eingabe', await head(), await head() === 'wind.ts'); want('fokus-bleibt', await at(), (await at()).focus);
+
+  // Eine neue Datei kommt dazu, eine geht: Die übrigen Zeilen bleiben dieselben Elemente, Fokus und Stelle auch
+  await page.evaluate(() => { for (const e of document.querySelectorAll('.file-row')) e.__alt = true; document.querySelector('.code').__alt = true; });
+  const now = Date.now(); await change({ server: [['routes'], ['index.ts', 940, now], ['neu 2.ts', 10, now], ['neu 10.ts', 10, now], ['wind.ts', 1800, now]] });
+  await page.evaluate(() => { window.__text = 'const neu = 1;\n'; }); await back();
+  const l = await names(), i = l.indexOf('neu 2.ts'); want('aenderung', l, i > 0 && l[i + 1] === 'neu 10.ts' && !l.includes('store.ts'));
+  want('ohne-flackern', l, await page.evaluate(() => [...document.querySelectorAll('.file-row')].filter((e) => !e.__alt).length === 2)); want('stelle-bleibt', await at(), (await at()).name === 'wind.ts' && (await at()).focus);
+  want('inhalt-zieht-nach', await page.locator('.code').textContent(), await page.locator('.code').textContent() === 'const neu = 1;\n\n' || await page.locator('.code').textContent() === 'const neu = 1;\n'); want('ansicht-bleibt', null, await page.evaluate(() => document.querySelector('.code').__alt === true));
+  await change({ server: [['routes'], ['index.ts', 940, now]] }); await back(); want('verschwunden', await page.locator('.file-note').allTextContents(), await page.locator('.file-note').count() === 1 && await page.locator('.code').count() === 1);
+  await change({}); await page.evaluate(() => { delete window.__text; });
+
+  const box = page.locator('.files-side .filter'); await box.fill(en ? 'tower' : 'stütze'); await page.waitForTimeout(60);
+  const hits = await names(); want('filter', hits, hits.length === 4 && hits[0] === 'docs' && / 10\.png$/.test(hits[3])); await box.press('ArrowDown'); want('filter-zum-baum', await at(), (await at()).focus);
+  await box.fill('gibt es nicht'); await page.waitForTimeout(60); want('filter-leer', null, await page.locator('.files-side .note').count() === 1); await box.fill('');
+
+  // Ein Klick zeigt, ein Doppelklick macht einen Tab und klappt einen Ordner nicht auf und gleich wieder zu
+  const row = (n) => page.locator('.file-row', { has: page.locator('.name', { hasText: new RegExp(`^${n}$`) }) });
+  await row('web').dblclick(); await page.waitForTimeout(60); want('doppelklick-ordner', await row('web').getAttribute('aria-expanded'), await row('web').getAttribute('aria-expanded') === 'true');
+
+  // Ein SVG ohne eigene Maße und ein großes Foto füllen das Feld, ohne hinauszuragen
+  for (const n of ['logo.svg', en ? 'Tower 2.png' : 'Stütze 2.png']) { await row(n).click(); await page.waitForTimeout(250); const r = await page.evaluate(() => { const i = document.querySelector('.stage img').getBoundingClientRect(), s = document.querySelector('.stage').getBoundingClientRect(); return [i.width / s.width, i.height / s.height, i.width / i.height].map((x) => +x.toFixed(2)); }); want('bild', [n, ...r], r[0] <= 1 && r[1] <= 1 && Math.max(r[0], r[1]) > 0.7 && r[2] === 1.6); }
+
+  // Alles kopieren ergibt genau den Text der Datei, auch was noch nie zu sehen war
+  await tree.focus(); await key('End'); await row(en ? 'Readings week 51.log' : 'Messung Woche 51.log').click(); await page.waitForSelector('.code-block:nth-child(20)'); await page.locator('.code').focus(); await key(system === 'darwin' ? 'Meta+a' : 'Control+a');
+  const copied = await page.evaluate(() => { const l = getSelection().toString().replace(/\n+$/, '').split('\n'); return { n: l.length, first: l[0], last: l.at(-1), empty: l.filter((x) => !x).length }; });
+  want('alles-kopieren', copied, copied.n === 20_000 && /^06:00:00  wind=0 km/.test(copied.first) && /^11:33:19  wind=/.test(copied.last) && !copied.empty);
+  const jump = await page.evaluate(async () => { const c = document.querySelector('.code'), t = performance.now(); c.scrollTop = c.scrollHeight; await new Promise((f) => requestAnimationFrame(() => setTimeout(f))); return performance.now() - t; }); want('grosse-datei-ruckelt', Math.round(jump), jump < 400);
+  // Schmal und niedrig: Der Klick bringt den Inhalt ins Bild, die nächste Pfeiltaste wieder die Zeile
+  await page.evaluate(() => window.__werkbank.setUi({ sidebarOpen: false })); await page.setViewportSize({ width: 340, height: 720 }); await page.waitForTimeout(150);
+  const seen = (q) => page.evaluate((q) => { const r = document.querySelector(q).getBoundingClientRect(), b = document.querySelector('.page-body').getBoundingClientRect(); return Math.round(Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top)); }, q);
+  await tree.focus(); await key('End', 'ArrowUp'); await row('README.md').click(); await page.waitForTimeout(100); want('schmal-zeigt-inhalt', await seen('.file-body'), await seen('.file-body') > 120); await key('ArrowUp'); want('schmal-zeigt-zeile', await seen('.file-row.active'), await seen('.file-row.active') === 28);
+  await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(150);
+  await row('node_modules').click(); await page.waitForTimeout(100); await tree.focus(); await key('End'); const drawn = await page.locator('.file-row').count(); want('grosser-ordner', drawn, drawn < 80 && (await at()).seen);
+}
+/** Geht der andere PC weg, bleibt stehen, was geladen ist, samt offener Datei. Kommt er wieder, wird nachgesehen */
+async function ordnerFern(page, melde, wo) {
+  const seen = () => page.evaluate(() => [document.querySelectorAll('.file-row').length, document.querySelectorAll('.files-view .file-body').length, document.querySelectorAll('.file-head .icon-btn').length]);
+  const status = async (x) => { const n = await page.evaluate((x) => { const w = window.__werkbank, l = w.state().remote.peers.filter((p) => p.status === (x === 'getrennt' ? 'verbunden' : 'getrennt')); for (const p of l) p.status = x; w.setUi({}); return l.length; }, x); await page.waitForTimeout(150); return n; };
+  const before = await seen(), n = await status('getrennt'), gone = await seen();
+  // Die Knöpfe daneben, die den anderen PC brauchen, gehen mit ihm
+  if (!n || before[0] < 5 || gone[0] !== before[0] || gone[1] !== 1 || gone[2] >= before[2]) melde('fehler', 'dateien/offline-bleibt-stehen', `${n} PCs weg, ${before} wurde ${gone}`, wo);
+}
+
 /** Setzt den Startpunkt der Tab-Taste an den Seitenanfang, egal wohin die App den Fokus gelegt hat. Offene Dialoge behalten ihn. */
 const vonVorn = (page) => page.evaluate(() => { if (document.querySelector('dialog[open]')) return; const i = document.createElement('input'); document.body.prepend(i); i.focus(); i.remove(); });
 
@@ -155,7 +215,7 @@ async function check(view) {
     if (theme === 'tag') {
       if (width === 1440) { await safe('ibm', () => bf.ibm(page, melde, wo)); await safe('ruhe', () => bf.ruhe(page, melde)); await safe('slop', () => slop.eigeneRegeln(page, R, melde)); }
       await safe('verdeckt', () => verdeckt(page, melde, wo));
-      if (!['sprung', 'suche', 'antworten', 'antwortenLiest', 'menue', 'menueServer'].includes(view)) await safe('tastatur', async () => { await vonVorn(page); await bf.tastatur(page, melde, wo); });
+      if (!['sprung', 'suche', 'antworten', 'antwortenLiest', 'menue', 'menueServer', 'dateienMenue'].includes(view)) await safe('tastatur', async () => { await vonVorn(page); await bf.tastatur(page, melde, wo); });
       await safe('textabstand', () => bf.textAbstand(page, melde, wo));
     }
     await safe('schreibfeld', () => schreibfeld(page, melde, wo));
@@ -165,6 +225,9 @@ async function check(view) {
   // Schmalstes und großes Fenster, Windows-Kontrastfarben: Dort ginge ein Code am ehesten verloren
   if (QR.has(view)) for (const [wo, o] of [['tag 760', { width: 760, height: 700 }], ['tag 1920', { width: 1920, height: 1040 }], ['kontrast', { forced: true }], ['kontrast nacht', { forced: true, theme: 'nacht' }]]) await safe('qr', async () => { const { page } = await openView(b, s.url, view, { lang, system, reduce: true, ...o }); await qrCode(page, melde, wo); await page.context().close(); });
   if (view === 'terminal') await safe('terminal', async () => { const { page } = await openView(b, s.url, view, { lang, system, reduce: true }); await terminal(page, melde, 'tag 1440'); await page.context().close(); });
+  if (view === 'verlauf' && system === 'win32') await safe('gespraech', () => gespraech(b, s.url, (stufe, regel, text) => melde(stufe, regel, text)));
+  if (view === 'dateien') for (const [width, height] of [[1440, 900], [1000, 620]]) await safe('dateien', async () => { const { page, errors } = await openView(b, s.url, view, { lang, system, width, height, reduce: true }); await ordnerBaum(page, melde, `${width}x${height}`); for (const e of errors) melde('fehler', 'konsole', e.slice(0, 200), 'Ordner'); await page.context().close(); });
+  if (view === 'dateienFern') await safe('dateien', async () => { const { page } = await openView(b, s.url, view, { lang, system, reduce: true }); await ordnerFern(page, melde, 'tag 1440'); await page.context().close(); });
   if (view === 'extern') for (const [width, height] of [[1440, 500], [760, 480]]) await safe('spruenge', async () => { const { page } = await openView(b, s.url, view, { lang, system, width, height, reduce: true }); await spruenge(page, melde, `${width}x${height}`); await page.context().close(); });
   if (view === 'finden') for (const [width, height] of [[1440, 900], [760, 480], [1440, 370], [1440, 350]]) await safe('treffer', async () => { const { page } = await openView(b, s.url, view, { lang, system, width, height, reduce: true }); await treffer(page, melde, `${width}x${height}`); await page.context().close(); });
   if (!schnell && Array.isArray(VIEWS[view])) await safe('impeccable', () => slop.impeccable(`${s.url}ansicht/${view}/`, melde));

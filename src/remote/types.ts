@@ -78,8 +78,8 @@ export interface HostApi {
   attach(viewer: string, ptyId: string, sink: TermSink): () => void;
   onTermInfo(fn: (t: import('../shared/api').TermInfo) => void): () => void;
   onTermExit(fn: (e: import('../shared/api').TermExit) => void): () => void;
-  /** Datei zu einer wb-Adresse (asset, thumb, meeting) mit lokalen Kennungen; undefined = gibt es nicht. check wird gefragt, wenn feststeht, welche Datei offen ist. */
-  file(kind: 'asset' | 'thumb' | 'meeting', id: string, rel: string | undefined, check: FileCheck): Promise<HostFile | undefined>;
+  /** Datei zu einer wb-Adresse mit lokalen Kennungen; undefined = gibt es nicht. check wird gefragt, wenn feststeht, welche Datei offen ist. */
+  file(kind: FileKind, id: string, rel: string | undefined, check: FileCheck): Promise<HostFile | undefined>;
   /** Legt eine Datei im Projekt ab und liefert ihren Pfad auf diesem PC. meeting = Unterordner der Aufnahme. */
   receive(projectId: string, name: string, body: NodeJS.ReadableStream, meeting?: string): Promise<string>;
   /** Unterordner, alphabetisch; dir '' = Laufwerke */
@@ -87,6 +87,8 @@ export interface HostApi {
   /** Die Gegenstelle ist weg: ihre Terminalgrößen und Blicke vergessen */
   viewerGone(viewer: string): void;
 }
+/** Arten der wb-Adressen. file = irgendeine Datei im Ordner eines Projekts: id ist das Projekt, rel ihr voller Pfad */
+export type FileKind = 'asset' | 'thumb' | 'meeting' | 'file';
 /** Wer sie bekommt, ruft am Ende close, auch wenn er nichts gelesen hat: Dahinter kann ein offener Griff stehen. */
 export interface HostFile { type: string; size: number; stream(start?: number, end?: number): NodeJS.ReadableStream; close?(): void }
 /** Darf die Gegenstelle das sehen? Wirft, wenn nicht. real sagt, wo ein Pfad auf der Platte endet; für die verlangte Datei ist das die, die gerade offen ist. */

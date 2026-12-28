@@ -21,7 +21,7 @@ if (tests) {
     // Preloads im Sandkasten: Auswahl und Hinweis, Screenshot bearbeiten, Seiten im eingebauten Browser
     build({ ...node, metafile: true, target: 'chrome140', entryPoints: { ueber: 'src/aufnahme/ueber.ts', bild: 'src/aufnahme/bild-bruecke.ts', seite: 'src/aufnahme/seite.ts' }, outdir: 'dist/aufnahme' }),
     build({
-      ...common, metafile: true, target: 'chrome140', entryPoints: { app: 'src/renderer/main.tsx', bild: 'src/aufnahme/bild.ts' }, outdir: 'dist/ui', format: 'iife', jsx: 'automatic', minify: !process.argv.includes('--dev'),
+      ...common, metafile: true, target: 'chrome140', entryPoints: { app: 'src/renderer/main.tsx', 'modell-worker': 'src/renderer/modell-worker.ts', bild: 'src/aufnahme/bild.ts' }, outdir: 'dist/ui', format: 'iife', jsx: 'automatic', minify: !process.argv.includes('--dev'),
       define: { 'process.env.NODE_ENV': '"production"' }, loader: { '.png': 'dataurl', '.ttf': 'file' },
     }),
     build({ ...common, metafile: true, target: 'chrome140', entryPoints: { bild: 'src/aufnahme/bild.css' }, outdir: 'dist/ui', minify: !process.argv.includes('--dev'), loader: { '.png': 'dataurl', '.ttf': 'file' } }),

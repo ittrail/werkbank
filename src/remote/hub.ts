@@ -9,9 +9,10 @@ import { Readable } from 'node:stream';
 import type { Result, TermExit, TermInfo } from '../shared/api';
 import { msg, type Msg } from '../shared/i18n';
 import { bare, peerKey, peerOf, systemOf, withPeer } from '../shared/peer';
+import { kindOf } from '../shared/mining';
 import { meetingId } from '../shared/projects';
 import { JsonFile } from '../kern/speicher';
-import type { Asset, Pairing, PairingEnd, PeerInfo, RemoteState, ShareRule, State } from '../shared/types';
+import type { Asset, FileList, Pairing, PairingEnd, PeerInfo, RemoteState, ShareRule, State } from '../shared/types';
 import { HOLD, PeerClient, type FarFile, type FarSink, type Source, type Unsent } from './client';
 import { AppPorts, AssetPages, Copies, fileSource, isRunnable, Outbox } from './files';
 import { Host } from './host';
@@ -23,7 +24,7 @@ import { createRelay, type AppRelay, type RelayTimes } from './relay-client';
 import { EXIT, fit, merge, peersIn, Refused, route, safeName, split, tag, TERM, type Shape } from './routes';
 import { apply, blank, clean, mixIn, type Overrides } from './sync';
 import { secureClient, secureServer, TunnelError } from './tunnel';
-import { DEFAULT_PROXY, RelayError, accessFor, ownCode, type HostApi, type Identity, type Line, type Parting, type PeerRecord, type RelayErrorCode, type RemoteFile, type Secure, type Standard } from './types';
+import { DEFAULT_PROXY, RelayError, accessFor, ownCode, type FileKind, type HostApi, type Identity, type Line, type Parting, type PeerRecord, type RelayErrorCode, type RemoteFile, type Secure, type Standard } from './types';
 import { PeerError } from './wire';
 
 export interface HubEvents {
@@ -80,6 +81,8 @@ interface Pair { view: Pairing; proxy: string; /** Nummer der Einladung */ no: s
 
 const NONE: ShareRule = { projects: 'keine', ids: [], level: 'lesen' };
 const RESET = '\x1bc';
+/** Danach fragt die Oberfläche von selbst, oft im Takt: Was nicht geht, zeigt sie an Ort und Stelle */
+const QUIET = new Set(['seen', 'usage', 'listFiles']);
 /** So lange bleibt die Leitung zu einem fremden Proxy nach einer gescheiterten Kopplung noch stehen */
 const FAREWELL_MS = 2000;
 /** Aufrufe an mehrere warten auf keine Gegenstelle länger als das */
@@ -157,7 +160,7 @@ export class Hub {
   constructor(private o: HubOptions) {
     this.disk = this.load();
     this.copies = new Copies(o.cache);
-    this.pages = new AssetPages((id, range) => this.fileOf('asset', id, undefined, range));
+    this.pages = new AssetPages((id, range) => { const [of, file] = id.split('\n'); return file ? this.fileOf('file', of, file, range) : this.fileOf('asset', id, undefined, range); });
     this.outbox = new Outbox(path.join(o.dir, 'Unterwegs'), {
       send: async (key, project, name, from, meeting) => this.far(key).client!.upload(project, name, from, meeting),
       ready: (key) => !!this.fars.get(key)?.works,
@@ -686,11 +689,11 @@ export class Hub {
       }
       return out;
     } catch (e) {
-      if (method === 'submit') throw e; // der leere Wert hieße 'pasted', und geschrieben ist nichts
+      if (method === 'submit' || method === 'fileText') throw e; // der leere Wert hieße 'pasted', und geschrieben ist nichts; oder die Datei wäre leer
       if (r.result?.t === 'result') return { ok: false, error: this.text(e) };
       // Von selbst fragt die Oberfläche auch: „gesehen“, wo man nur ansehen darf, und den Verlauf, wo der andere PC nach einem Neustart seine Sitzungen noch nicht wieder kennt
-      // Beim Verbrauch steht auf der Seite, wer fehlt
-      if (method !== 'seen' && method !== 'usage' && !(method === 'history' && (e as { status?: number }).status === 404)) this.toast(e);
+      // Beim Verbrauch und beim Ordner eines Projekts steht auf der Seite, was fehlt
+      if (!QUIET.has(method) && !((method === 'history' || method === 'agentHistory') && (e as { status?: number }).status === 404)) this.toast(e);
       return r.result ? empty(r.result) : undefined;
     }
   }
@@ -809,7 +812,7 @@ export class Hub {
   /* ---------------------------------------------------------------- Dateien */
 
   /** Datei einer Gegenstelle für wb://. Kennungen tragen ihren Kurznamen. Wirft, wenn es nicht geht. */
-  async fileOf(kind: 'asset' | 'thumb' | 'meeting', id: string, rel?: string, range?: string): Promise<FarFile> { return this.far(peerOf(id)).client!.file(kind, bare(id), rel, range); }
+  async fileOf(kind: FileKind, id: string, rel?: string, range?: string): Promise<FarFile> { return this.far(peerOf(id)).client!.file(kind, bare(id), rel, range); }
   private asset(id: string): Asset {
     const a = this.fars.get(peerOf(id))?.state.assets.find((x) => x.id === bare(id));
     if (!a) throw new PeerError(msg('remote.errRefused'));
@@ -819,6 +822,15 @@ export class Hub {
   /** Lokale Kopie eines entfernten Assets zum Öffnen. '' = geht nicht, gemeldet ist es dann schon */
   async openable(id: string): Promise<string> {
     return this.tell(async () => { const { name } = this.asset(id); if (isRunnable(name)) throw new PeerError(msg('remote.errRunnable', { file: name })); return this.copyOf(id); });
+  }
+  /** Dasselbe für eine Datei aus dem Ordner eines Projekts. Wie alt und wie groß sie ist, sagt die Liste ihres Ordners: Unverändert ist die Kopie von vorhin noch gut */
+  async openableFile(projectId: string, file: string): Promise<string> {
+    return this.tell(async () => {
+      const key = peerOf(projectId), name = safeName(file), cutAt = Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\'));
+      if (isRunnable(name)) throw new PeerError(msg('remote.errRunnable', { file: name }));
+      const { entries } = merge('listFiles', [{ peer: key, value: await this.ask(key, 'listFiles', [bare(projectId), file.slice(0, cutAt + 1)]) }]) as FileList, e = entries.find((x) => x.name === file.slice(cutAt + 1));
+      return this.copies.get(key, { id: `${projectId}\n${file}`, name, at: e?.at ?? Date.now(), size: e?.size ?? 0 }, () => this.fileOf('file', projectId, file));
+    });
   }
   /**
    * Pfad eines Assets, den der Agent dieser Sitzung lesen kann. Liegt es auf einem anderen PC, entsteht dort eine Kopie.
@@ -858,12 +870,17 @@ export class Hub {
   }
   /**
    * Adresse, unter der etwas von einem entfernten Projekt hier erreichbar ist: eine laufende Web-App über den Tunnel,
-   * ein HTML- oder PDF-Asset (als wb://asset/<Kennung>) über den eigenen kleinen Server. Alles andere bleibt, wie es ist.
+   * HTML und PDF (als wb://asset/<Kennung> oder wb://file/<Projekt>/<Pfad>) über den eigenen kleinen Server. Alles andere bleibt, wie es ist.
    */
   async localUrl(projectId: string, url: string): Promise<string> {
     return this.tell(async () => {
-      const key = peerOf(projectId), page = /^wb:\/\/asset\/([^/?#]+)/.exec(url);
+      const key = peerOf(projectId), page = /^wb:\/\/asset\/([^/?#]+)/.exec(url), [, of, file] = /^wb:\/\/file\/([^/?#]+)\/([^?#]+)/.exec(url)?.map(decodeURIComponent) ?? [];
       if (!key) return url;
+      if (file) {
+        const kind = kindOf(file);
+        if (kind !== 'html' && kind !== 'pdf') throw new PeerError(msg('remote.errNotHere'));
+        return this.pages.url(`${of}\n${file}`, safeName(file), kind);
+      }
       if (page) {
         const id = decodeURIComponent(page[1]), a = this.asset(id);
         if (a.kind !== 'html' && a.kind !== 'pdf') throw new PeerError(msg('remote.errNotHere'));

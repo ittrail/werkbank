@@ -9,7 +9,8 @@ import { norm, projectRootFor } from '../src/shared/projects';
 import type { Kern } from '../src/kern/kern';
 import { bare } from '../src/shared/peer';
 import type { Result } from '../src/shared/api';
-import type { AnswerHit, History, ShareRule } from '../src/shared/types';
+import type { AnswerHit, FileList, History, ShareRule } from '../src/shared/types';
+import type { FileKind } from '../src/remote/types';
 import { NODE } from './node';
 
 const OUT = path.join(import.meta.dirname, 'kernpaar'), HOME = path.join(OUT, 'heim'), PROJECT = path.join(HOME, 'Projekte', 'Leitstand'), ID = '11111111-2222-4333-8444-666666666666', windows = process.platform === 'win32';
@@ -27,15 +28,15 @@ const WRITTEN: Record<string, string> = { 'Notiz.md': 'Notiz aus dem Projekt', '
 const test = (name: string, f: (t: TestContext) => Promise<void>): unknown => run(name, { timeout: 90_000 }, f);
 async function until<T>(what: string, f: () => T | Promise<T>, ms = 20_000): Promise<NonNullable<T>> { for (const end = Date.now() + ms; ; await new Promise((r) => setTimeout(r, 40))) { const v = await f(); if (v) return v; if (Date.now() > end) assert.fail(`nicht eingetreten: ${what}`); } }
 
-interface Side { kern: Kern; out: Map<string, string>; /** Zu jedem Stück, wie viel Verlauf danach noch kommt */ left: (number | undefined)[]; remotes: number; toasts: unknown[] }
+interface Side { kern: Kern; out: Map<string, string>; /** Zu jedem Stück, wie viel Verlauf danach noch kommt */ left: (number | undefined)[]; whole: string[]; remotes: number; toasts: unknown[] }
 /** Das Büro ist der Dienst: Er bedient andere und wählt selbst niemanden an */
 function side(name: string): Side {
-  const s: Side = { kern: undefined!, out: new Map(), left: [], remotes: 0, toasts: [] };
+  const s: Side = { kern: undefined!, out: new Map(), left: [], whole: [], remotes: 0, toasts: [] };
   s.kern = createKern({
     dir: path.join(OUT, name), version: '9.9.9', indexer: path.join(OUT, 'indexer.js'), ...(name === 'buero' ? { counter: path.join(OUT, 'zaehler.js') } : {}), terminalHost: () => nodeHost(path.join(OUT, 'terminal-host.js')),
     encrypt: (x) => 'probe:' + Buffer.from(x).toString('base64'), decrypt: (x) => Buffer.from(x.slice(6), 'base64').toString(), trash: (f) => fs.promises.rm(f, { recursive: true }), thumb: async (f) => { await new Promise((r) => setTimeout(r, 5)); return typeof f === 'string' ? fs.readFileSync(f) : f; },
     languages: () => ['de-AT'], region: () => 'de-AT', attended: () => false, visible: () => false, resting: () => true, ...(name === 'buero' ? { dials: false } : {}),
-    on: { termData: (id, d, left) => { if (d !== '\x1bc') s.left.push(left); s.out.set(id, (d === '\x1bc' ? '' : s.out.get(id) ?? '') + d); }, toast: (_k, m) => { s.toasts.push(m); }, remote: () => { s.remotes++; } },
+    on: { termData: (id, d, left, whole) => { if (whole) { s.whole.push(d); return; } if (d !== '\x1bc') s.left.push(left); s.out.set(id, (d === '\x1bc' ? '' : s.out.get(id) ?? '') + d); }, toast: (_k, m) => { s.toasts.push(m); }, remote: () => { s.remotes++; } },
   });
   return s;
 }
@@ -96,11 +97,19 @@ test('Verlauf lesen und ein Terminal drüben bedienen', async () => {
   await until('Antwort', () => /fern42/.test(laptop.out.get(r.ptyId)!));
   // Wer es eben geöffnet hat, muss der Shell antworten. Beim nächsten Mal ist alles Bisherige Verlauf
   assert.ok(laptop.left.every((x) => x === undefined), String(laptop.left));
-  laptop.left.length = 0; await laptop.kern.call('replay', [r.ptyId]); await until('noch einmal', () => laptop.left.includes(0)); assert.match(laptop.out.get(r.ptyId)!, /fern42/); assert.equal(typeof laptop.left[0], 'number');
+  laptop.left.length = 0; void laptop.kern.call('showTerm', [r.ptyId]); assert.deepEqual([laptop.whole, laptop.left], [[''], []], 'Ab hier gilt der Strom von drüben'); await until('noch einmal', () => laptop.left.includes(0)); assert.match(laptop.out.get(r.ptyId)!, /fern42/); assert.equal(typeof laptop.left[0], 'number');
   const t = office.kern.ptys.list()[0];
   assert.deepEqual([t.cols, t.rows, t.owner, t.watchers.length], [SIZE.cols, SIZE.rows, laptop.kern.hub.state().deviceId, 1]);
   void laptop.kern.call('closeTerm', [r.ptyId]);
   await until('beendet', () => office.kern.ptys.list().every((x) => x.exited));
+});
+
+test('Subagents drüben: can sagt, dass es sie gibt, und ihr Verlauf kommt nur zu einer Sitzung, die freigegeben ist', async () => {
+  assert.ok(['agenten', 'dateien'].every((x) => peer(laptop)?.can?.includes(x)));
+  const dir = path.join(HOME, '.claude', 'projects', 'x', ID, 'subagents'), row = (type: string, text: string): string => JSON.stringify({ parentUuid: null, isSidechain: true, agentId: 'a1', type, message: { role: type, content: [{ type: 'text', text }] }, timestamp: '2026-01-01T10:00:00Z' });
+  fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'agent-a1.jsonl'), `${row('user', 'Zähl die Stützen')}\n${row('assistant', 'Sieben')}\n`); fs.writeFileSync(path.join(dir, 'agent-a1.meta.json'), '{}');
+  const s = laptop.kern.mixed().sessions.find((x) => bare(x.id) === ID)!, h = await laptop.kern.call('agentHistory', [s.id, 'a1']) as History; assert.deepEqual(h.turns.map((x) => [x.role, x.text]), [['du', 'Zähl die Stützen'], ['claude', 'Sieben']]);
+  assert.deepEqual(await laptop.kern.call('agentHistory', [s.id, 'gibt-es-nicht']), { turns: [], before: 0 }); assert.deepEqual((await laptop.kern.call('agentHistory', [s.id, '../agent-a1']) as History).turns, []);
 });
 
 test('Verbrauch und Limits von drüben: Das Notebook fragt, das Büro rechnet mit der Regel, die gerade gilt', async () => {
@@ -216,13 +225,42 @@ test('Dateien: hinüber ablegen, von drüben ansehen, Ordner auswählen', async 
 });
 
 /** Was das Notebook bekommt, als Text. Eine Absage ist auch eine Antwort. */
-async function got(kind: 'asset' | 'thumb' | 'meeting', id: string, rel?: string, range?: string): Promise<string> {
+async function got(kind: FileKind, id: string, rel?: string, range?: string): Promise<string> {
   const f = await laptop.kern.hub.fileOf(kind, id, rel, range), parts: Buffer[] = [];
   for await (const d of f.body) parts.push(d as Buffer);
   return Buffer.concat(parts).toString('utf8');
 }
 const asset = (name: string): Promise<string> => until(name, () => laptop.kern.mixed().assets.find((x) => x.projectId === far && x.name === name)).then((x) => x.id);
 const thumbs = path.join(OUT, 'buero', 'cache', 'vorschau');
+
+test('Ordner eines Projekts drüben: ansehen, lesen, öffnen. Verknüpfungen hinaus sind zu, und ein Programm öffnet er nicht', async () => {
+  const at = (...p: string[]): string => path.join(PROJECT, 'ordner', ...p), list = async (dir: string) => await laptop.kern.call('listFiles', [far, dir]) as FileList, text = (f: string) => laptop.kern.call('fileText', [far, f]) as Promise<string>, told = laptop.toasts.length;
+  fs.mkdirSync(at('tief'), { recursive: true }); for (const [f, d] of [['.env', 'A=1'], ['Seite ä#1.html', '<b>Hallo</b>'], ['start.bat', 'echo'], ['tief/teil.stl', 'solid x']]) fs.writeFileSync(at(...f.split('/')), d);
+  fs.symlinkSync(OUTSIDE, at('raus'), 'junction'); fs.symlinkSync(at('tief'), at('drin'), 'junction');
+  const l = await list(at()); assert.deepEqual(l.entries.map((e) => [e.name, e.folder, e.link]), [['drin', true, true], ['tief', true, undefined], ['raus', false, true], ['.env', false, undefined], ['Seite ä#1.html', false, undefined], ['start.bat', false, undefined]]);
+  assert.deepEqual((await list('')).dir, PROJECT); assert.deepEqual((await list(at('drin'))).entries.map((e) => e.name), ['teil.stl']);
+  assert.equal(await text(at('.env')), 'A=1'); assert.equal(await got('file', far, at('tief', 'teil.stl')), 'solid x'); assert.equal(await got('file', far, at('drin', 'teil.stl'), 'bytes=0-4'), 'solid'); assert.equal((await laptop.kern.hub.fileOf('file', far, at('Seite ä#1.html'))).type, 'text/plain; charset=utf-8');
+  // Hinaus geht nichts, weder als Liste noch als Text oder Datei. Der Text wirft, sonst sähe die Datei leer aus
+  for (const dir of [at('raus'), OUTSIDE, path.join(PROJECT, '..'), `${PROJECT}${path.sep}..${path.sep}privat`, HOME]) assert.deepEqual(await list(dir), { dir: '', entries: [], rest: 0 }, dir);
+  for (const f of [at('raus', 'Notiz.md'), path.join(OUTSIDE, 'Notiz.md'), `${at()}${path.sep}..${path.sep}..${path.sep}privat${path.sep}Notiz.md`, at('fehlt.md'), at('tief')]) { await assert.rejects(text(f), f); await assert.rejects(got('file', far, f), f); }
+  assert.equal(laptop.toasts.length, told, 'die Oberfläche zeigt es an Ort und Stelle');
+  const copy = await laptop.kern.hub.openableFile(far, at('tief', 'teil.stl')); assert.ok(copy.startsWith(path.join(OUT, 'notebook')) && copy.endsWith('teil.stl')); assert.equal(fs.readFileSync(copy, 'utf8'), 'solid x'); assert.equal(await laptop.kern.hub.openableFile(far, at('tief', 'teil.stl')), copy, 'unverändert ist es dieselbe Kopie');
+  fs.writeFileSync(at('tief', 'teil.stl'), 'solid neu'); assert.equal(fs.readFileSync(await laptop.kern.hub.openableFile(far, at('tief', 'teil.stl')), 'utf8'), 'solid neu');
+  assert.equal(laptop.toasts.length, told); assert.equal(await laptop.kern.hub.openableFile(far, at('start.bat')), ''); assert.equal((laptop.toasts.at(-1) as { k: string }).k, 'remote.errRunnable'); assert.equal(await laptop.kern.hub.openableFile(far, at('raus', 'Notiz.md')), '');
+  // HTML von drüben läuft nur im abgeschotteten Rahmen
+  const page = await laptop.kern.call('localUrl', [far, `wb://file/${encodeURIComponent(far)}/${encodeURIComponent(at('Seite ä#1.html'))}`]) as string, r = await fetch(page); assert.match(page, /^http:\/\/127\.0\.0\.1:/); assert.equal(await r.text(), '<b>Hallo</b>'); assert.match(r.headers.get('content-security-policy')!, /sandbox allow-scripts/);
+  assert.equal(await laptop.kern.call('localUrl', [far, `wb://file/${encodeURIComponent(far)}/${encodeURIComponent(at('.env'))}`]), '');
+  // Tauscht jemand den Ordner davor gegen eine Verknüpfung nach draußen, geht nur hinaus, was geprüft wurde
+  const file = at('tausch', 'Notiz.md'), dir = at('tausch'), native = fs.realpathSync.native; fs.mkdirSync(dir); fs.writeFileSync(file, 'gut'); let swaps = 0;
+  for (const get of [() => text(file), () => got('file', far, file)]) for (const back of [false, true]) for (let n = 1, looks = n; looks >= n; n++) {
+    assert.ok(n < 20); looks = 0;
+    const undo = (): void => { if (fs.existsSync(dir + '.echt')) { fs.unlinkSync(dir); fs.renameSync(dir + '.echt', dir); } }, swap = (): void => { try { fs.renameSync(dir, dir + '.echt'); } catch { return; /* Windows: gerade offen */ } fs.symlinkSync(OUTSIDE, dir, 'junction'); swaps++; };
+    fs.realpathSync.native = ((p: string) => { if (p !== file) return native(p); if (back && looks === n) undo(); const end = native(p); if (++looks === n) swap(); return end; }) as typeof native;
+    const t = await get().catch(() => 'abgelehnt'); fs.realpathSync.native = native; undo(); assert.ok(['gut', 'abgelehnt'].includes(t), `Tausch nach Blick ${n}: ${t}`);
+  }
+  assert.ok(swaps > 4, `${swaps} Tausche`);
+  for (const f of ['raus', 'drin']) fs.unlinkSync(at(f)); fs.rmSync(at(), { recursive: true });
+});
 
 test('Ablage: Was dort eine Verknüpfung nach draußen ist, sieht nur der eigene PC', async (t) => {
   if (windows) return t.skip('Verknüpfungen auf Dateien darf unter Windows nur der Administrator anlegen');
@@ -333,6 +371,8 @@ test('Nur ansehen gilt sofort, und nach einem Neustart steht die Verbindung von 
   office.kern.call('remoteUpdate', [id, { share: { ...ALL, level: 'lesen' } }]);
   await until('Recht drüben', () => peer(laptop)?.granted?.level === 'lesen');
   const no = await laptop.kern.call('openShell', [{ projectId: far, cwd: PROJECT, ...SIZE }]) as Result;
+  // Der Ordner eines Projekts zeigt auch .env: Nur ansehen reicht dafür nicht, für den Verlauf schon
+  assert.deepEqual(await laptop.kern.call('listFiles', [far, '']), { dir: '', entries: [], rest: 0 }); await assert.rejects(laptop.kern.call('fileText', [far, path.join(PROJECT, 'Notiz.md')]) as Promise<string>); await assert.rejects(got('file', far, path.join(PROJECT, 'Notiz.md'))); assert.equal(await laptop.kern.hub.openableFile(far, path.join(PROJECT, 'Notiz.md')), '');
   assert.equal(no.ok, false); assert.equal(office.kern.ptys.list().filter((x) => !x.exited).length, 0);
   await office.kern.stop();
   await until('offline', () => peer(laptop)?.status !== 'verbunden');

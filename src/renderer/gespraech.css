@@ -1,0 +1,68 @@
+/* Das Gespräch im Verlauf: Umschalter, Subagents, Assets unter einer Antwort, wartende Nachrichten */
+.view-seg { flex: none; }
+.view-seg .ico { display: none; }
+@container (max-width: 620px) {
+  .view-seg span { display: none; }
+  .view-seg .ico { display: block; }
+  .view-seg button { padding: 5px 8px; }
+}
+
+.turn .md + .turn-sheet, .turn .md + .turn-play { margin-top: 16px; }
+.sheet.turn-sheet { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 14px 12px; margin: 12px 0 0; }
+.turn.you .turn-sheet + small { display: block; margin-top: 8px; }
+.turn-play { margin: 14px 0 0; max-width: 440px; }
+.turn-play video { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 5px; background: var(--glas); }
+.turn-play audio { display: block; width: 100%; height: 40px; }
+/* In den Bedienelementen des Browsers sitzt der Fokus innen, und dann zeigte ihn außen nichts */
+.turn-play :is(audio, video):focus-within { outline: 2px solid var(--fokus); outline-offset: 2px; }
+.turn-play button { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; min-height: 26px; margin-top: 4px; font-size: 13px; color: var(--ink2); }
+.turn-play button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.turn-play button:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+
+/* Subagents: eine Zeile je Auftrag, darunter eingerückt sein Verlauf. Namen wie agents, now und working gibt es auch in der Leiste und auf der Seite „Verbrauch“ */
+.reader .agents { display: grid; gap: 4px; margin: 0 0 14px; }
+.reader .agents:last-child { margin-bottom: 0; }
+.agent-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 9px; width: 100%; min-height: 34px; padding: 5px 11px 5px 9px; border-radius: 6px; background: var(--tisch2); box-shadow: 0 0 0 1px var(--linie) inset; font-size: 13.5px; }
+button.agent-row:hover { background: var(--tisch3); }
+.agent-row > .ico:first-child:not(:only-child), .brief > button > .ico { transition: transform .12s; }
+.reader [aria-expanded="true"] > .ico:first-child { transform: rotate(90deg); }
+.agent-title { flex: 1 1 0; min-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.agent-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; color: var(--ink2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.agent-state { display: inline-flex; align-items: center; gap: 6px; }
+.agent-state.laeuft { color: var(--ink); }
+.agent-state .spin, .mail-state .spin { font-size: 13px; }
+.agent-thread { margin: 4px 0 10px 15px; padding: 6px 0 6px 16px; border-left: 2px solid var(--linie2); }
+.agent-thread .turn { margin-top: 16px; }
+.agent-thread > .turn:first-child, .agent-thread .brief + .turn { margin-top: 10px; }
+.agent-thread .note { padding: 6px 0; }
+.brief > button { display: inline-flex; align-items: center; gap: 7px; min-height: 28px; padding-right: 8px; border-radius: 5px; font-size: 13px; font-weight: 600; color: var(--ink2); }
+.brief > button:hover { color: var(--ink); }
+.brief > p { margin: 2px 0 8px; padding: 10px 13px; border-radius: 6px; background: var(--tisch2); font-size: 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+@container (max-width: 620px) {
+  .agent-row .agent-facts { flex-basis: 100%; padding-left: 46px; }
+  div.agent-row .agent-facts { padding-left: 23px; }
+  .agent-thread { margin-left: 6px; padding-left: 11px; }
+}
+
+.reader .now { margin-top: 22px; }
+.reader .working { display: flex; align-items: center; gap: 9px; font-size: 13.5px; color: var(--ink2); }
+.reader .working .spin { font-size: 16px; }
+.reader .working + .agents { margin-top: 9px; }
+
+/* Abgeschickt, aber noch nicht im Verlauf: dieselbe Fläche, nur umrandet */
+.turn.you.waits { background: none; box-shadow: 0 0 0 1px var(--linie2) inset; }
+.mail-state { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; margin-top: 7px; font-size: 12.5px; color: var(--ink2); }
+.mail-state > span:first-child { display: inline-flex; align-items: center; gap: 7px; }
+.stuck .mail-state > span:first-child { color: var(--ink); font-size: 13.5px; }
+.mail-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+.asks { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 18px; margin-bottom: 11px; padding: 9px 11px 9px 13px; border-radius: 7px; background: var(--schild); color: var(--schild-ink); }
+.asks p { flex: 1 1 240px; }
+.asks .btn { color: var(--ink); }
+.waking .btn { flex: none; }
+/* Wächst mit dem Text und mit der Breite des Bereichs, ohne dass jemand nachmisst */
+.composer textarea { field-sizing: content; width: 100%; max-height: 260px; }
+.hop-new { display: inline-flex; align-items: center; gap: 6px; padding: 0 9px 0 7px; border-radius: 6px; font-size: 13px; font-weight: 600; }
+.hop-new:hover { background: var(--tisch3); }
+@media (prefers-reduced-motion: reduce) { .agent-row > .ico:first-child, .brief > button > .ico { transition: none; } }
+@media (forced-colors: active) { .agent-row, .turn.you.waits, .asks, .turn-play video, .hops > div, .view-seg { border: 1px solid; } .view-seg button[aria-pressed="true"] { background: Highlight; color: HighlightText; forced-color-adjust: none; } }

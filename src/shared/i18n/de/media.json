@@ -58,8 +58,18 @@
   "markImportant": "Wichtig markieren",
   "importantFor": "Wichtig seit {time}",
   "hotkeysBusy": {
-    "one": "{keys} ist schon von einem anderen Programm belegt, vermutlich vom alten Meeting Recorder.",
-    "other": "{keys} sind schon von einem anderen Programm belegt, vermutlich vom alten Meeting Recorder."
+    "win32": {
+      "one": "{keys} ist schon von einem anderen Programm belegt, vermutlich vom alten Meeting Recorder.",
+      "other": "{keys} sind schon von einem anderen Programm belegt, vermutlich vom alten Meeting Recorder."
+    },
+    "darwin": {
+      "one": "{keys} ist schon von einem anderen Programm belegt.",
+      "other": "{keys} sind schon von einem anderen Programm belegt."
+    },
+    "linux": {
+      "one": "{keys} ist schon vom System oder einem anderen Programm belegt.",
+      "other": "{keys} sind schon vom System oder von einem anderen Programm belegt."
+    }
   },
   "areas": "Bildschirmbereiche",
   "videoLoading": "Video wird noch geladen. Ton und Screenshots gehen schon.",
@@ -97,9 +107,11 @@
   "picture": "Bild",
   "fps": "Bilder je Sekunde",
   "cursor": "Mauszeiger im Video zeigen",
+  "cursorAlways": "Der Mauszeiger ist im Video immer zu sehen.",
   "inputLog": "Maus, Tastatur und Touch mitschreiben",
   "inputLogWarn": "Schreibt alles mit, was du tippst, auch Passwörter in anderen Programmen.",
   "otherSideAll": "Alles, was der PC abspielt, egal auf welchem Gerät. Nur was in Werkbank selbst läuft, auch in ihrem Browser, ist nicht dabei.",
+  "otherSideNot": "Den Ton der Gegenseite nimmt Werkbank unter Linux noch nicht auf, nur deine Stimme.",
   "browser": "Eingebauter Browser",
   "events": "Klicks und Fehler festhalten",
   "eventsHint": "Für die Zeitachse, zu jedem Klick mit Bild. Eingabefelder sind darauf verdeckt. Was du in Felder tippst, Passwörter und der Teil einer Adresse nach ? und # kommen nicht hinein.",
@@ -108,5 +120,22 @@
   "farRecording": "Aufgenommen wird auf diesem PC, danach kommt die Aufnahme auf {name}.",
   "farRecordingLater": "Aufgenommen wird auf diesem PC. Auf {name} kommt die Aufnahme, sobald der PC wieder da ist.",
   "transcriptNone": "Es gibt noch keines.",
-  "fromThere": "von {name}"
+  "fromThere": "von {name}",
+  "modelLoading": "Modell wird gelesen …",
+  "modelNotShown": "Keine 3D-Ansicht",
+  "modelBigTitle": "Zu groß für die Ansicht",
+  "modelBig": "Die Datei hat {size}. Werkbank zeigt Modelle bis {max}.",
+  "modelFormat": "Dieses Format zeigt Werkbank nicht selbst.",
+  "modelTruncated": "Die Datei ist unvollständig.",
+  "modelBroken": "Die Datei lässt sich nicht lesen.",
+  "modelUnsupported": "Die Datei nutzt eine Verpackung, die Werkbank nicht lesen kann, etwa Draco.",
+  "modelTooComplex": "Das Modell hat zu viele Teile oder Dreiecke für die Ansicht.",
+  "modelEmpty": "In der Datei ist kein Körper.",
+  "modelNoGl": "Diese Ansicht braucht WebGL 2, das ist hier abgeschaltet.",
+  "modelLabel": "3D-Modell {name}, {size}. Mit den Pfeiltasten drehen, mit Plus und Minus zoomen.",
+  "modelHint": "Ziehen dreht, Mausrad zoomt, rechte Maustaste verschiebt",
+  "viewAngled": "Schräg",
+  "viewTop": "Oben",
+  "viewBottom": "Unten",
+  "viewSide": "Seite"
 }

@@ -2,14 +2,16 @@
 import fs from 'node:fs';
 import { ipcRenderer } from 'electron';
 import type { FromArea, ToArea } from './bereich';
-import type { FromRec, Rect, ToRec } from './botschaft';
+import type { From, FromRec, Rect, ToRec } from './botschaft';
 import { clip } from './flaeche';
+import { Streams } from './strom';
 import { devices, listen } from './tonquelle';
 import { sec, now } from './video';
-import { Grabber } from './win32';
 
+const win32 = (): typeof import('./win32') => require('./win32');
+if (process.platform === 'win32') win32(); // schon jetzt: Beim ersten Bild soll nichts mehr zu laden sein
 const say = (m: FromRec): void => ipcRenderer.send('aufnahme', m);
-const tell = (w: Worker, m: ToArea): void => w.postMessage(m);
+const tell = (w: Worker, m: ToArea): void => w.postMessage(m, 'f' in m ? [m.f] : []);
 type Start = Extract<ToRec, { cmd: 'start' }>;
 /** Ein Bereich, der aufnimmt. ended erfüllt sich, wenn seine Datei fertig ist */
 interface Area { uid: number; id: string; worker: Worker; ended: Promise<void> }
@@ -28,16 +30,34 @@ const eye = new Worker('bereich.js');
 eye.onmessage = ({ data: m }: MessageEvent<FromArea>) => { if (m.ev === 'preview') say(m); };
 eye.onerror = (e) => { e.preventDefault(); say({ ev: 'error', text: e.message }); };
 
-async function film({ uid, id, rect, software }: Extract<ToRec, { cmd: 'film' }>): Promise<void> {
+/** Die Bilder der Bildschirme, wo Chromium sie liefert. Einer nach dem anderen: Der Hauptprozess merkt sich nur, welcher als nächster gemeint ist */
+let opening: Promise<unknown> = Promise.resolve();
+const streams = new Streams((screen, fps) => {
+  const next = opening.then(async () => {
+    await ipcRenderer.invoke('schirm', screen);
+    return (await navigator.mediaDevices.getDisplayMedia({ audio: false, video: { frameRate: { ideal: fps, max: fps } } })).getVideoTracks()[0];
+  });
+  opening = next.catch(() => {});
+  return next;
+}, (_screen, e) => say({ ev: 'dark', error: e.message }), process.platform === 'linux' ? 2000 : undefined); // unter X11 blieb in einem von 13 Läufen einer nach dem ersten Bild stehen
+/** Zweimal in der Sekunde ein Bild für die Vorschau der Bereiche */
+function watch(areas: { screen?: From }[]): void {
+  const ids = new Set(areas.flatMap((a) => a.screen?.id ?? []));
+  streams.only('auge', ids);
+  for (const id of ids) streams.set(id, 'auge', { fps: 2, give: (f) => tell(eye, { cmd: 'look', screen: id, f }) });
+}
+
+async function film({ uid, id, rect, screen, software }: Extract<ToRec, { cmd: 'film' }>): Promise<void> {
   const s = session!; let ended!: () => void;
   const area: Area = { uid, id, worker: undefined!, ended: new Promise((r) => { ended = r; }) }, ready = spare;
   areas.push(area); // schon vorher: Ein Stopp in dieser Zeit muss auch auf diesen Bereich warten
   prepare(); // sofort: Der nächste Bereich darf nicht denselben bekommen
   const w = area.worker = await ready;
-  const end = (m: Omit<Extract<FromRec, { ev: 'ended' }>, 'ev' | 'uid' | 'id'>): void => { areas = areas.filter((a) => a !== area); say({ ev: 'ended', uid, id, ...m }); ended(); };
+  const end = (m: Omit<Extract<FromRec, { ev: 'ended' }>, 'ev' | 'uid' | 'id'>): void => { if (screen) streams.set(screen.id, id); areas = areas.filter((a) => a !== area); say({ ev: 'ended', uid, id, ...m }); ended(); };
   w.onmessage = ({ data: m }: MessageEvent<FromArea>) => { if (m.ev === 'started') say({ ...m, uid, id }); else if (m.ev === 'ended') end(m); };
   w.onerror = (e) => { e.preventDefault(); w.terminate(); end({ stopS: 0, frames: 0, error: e.message, why: 'other' }); };
-  tell(w, { cmd: 'film', id, dir: s.dir, rect, fps: s.fps, cursor: s.cursor, software, t0: s.t0 });
+  tell(w, { cmd: 'film', id, dir: s.dir, rect, screen, fps: s.fps, cursor: s.cursor, software, t0: s.t0 });
+  if (screen) streams.set(screen.id, id, { fps: s.fps, give: (f, t) => tell(w, { cmd: 'frame', f, t }) });
   if (cut.has(uid)) tell(w, { cmd: 'stop' });
 }
 /** Bereiche, die enden sollen, bevor ihr Worker da war */
@@ -48,10 +68,11 @@ function end(a: Area): void { if (a.worker) tell(a.worker, { cmd: 'stop' }); els
 interface Frozen { at: number; screens: { rect: Rect; data: Uint8Array }[] }
 let frozen: Frozen | undefined;
 function hold(rects: Rect[]): Frozen {
-  const screens = rects.map((rect) => { const g = new Grabber(rect[2], rect[3]); try { return { rect, data: g.grab(rect) }; } finally { g.close(); } });
+  const screens = rects.map((rect) => { const g = new (win32().Grabber)(rect[2], rect[3]); try { return { rect, data: g.grab(rect) }; } finally { g.close(); } });
   return { at: now(), screens }; // danach: Der Griff wartet auf den Bildschirm und zeigt, was am Ende dieser Zeit zu sehen war
 }
-ipcRenderer.on('freeze', (e, rects: Rect[]) => { frozen = hold(rects); ipcRenderer.send('frozen'); e.ports.forEach((p, i) => p.postMessage(frozen!.screens[i].data)); });
+/** data: Außerhalb von Windows bringt der Hauptprozess die Bilder schon mit */
+ipcRenderer.on('freeze', (e, { rects, at, data }: { rects: Rect[]; at?: number; data?: Uint8Array[] }) => { const f = frozen = at !== undefined && data ? { at, screens: rects.map((rect, i) => ({ rect, data: data[i] })) } : hold(rects); ipcRenderer.send('frozen'); e.ports.forEach((p, i) => p.postMessage(f.screens[i].data)); });
 
 /** Was noch auf die Platte muss, bevor die Sitzung zu Ende ist */
 const writing = new Set<Promise<void>>();
@@ -89,13 +110,14 @@ async function stop(): Promise<void> {
 
 ipcRenderer.on('aufnahme', (_e, m: ToRec) => {
   switch (m.cmd) {
-    case 'start': session = m; cut.clear(); quiet = listen(m, say); break;
+    case 'start': session = m; cut.clear(); streams.forgive(); quiet = listen(m, say); break;
     case 'film': if (session) void film(m); break;
     case 'cut': areas.filter((a) => a.uid === m.uid).forEach(end); break;
     case 'shot': if (session) shoot(m.id, m.file, m.rect, m.frozen && frozen ? frozen : hold([m.rect])); frozen = undefined; break;
     case 'picture': if (session) picture(m); else say({ ev: 'picture', n: m.n, error: 'zu spät' }); break;
     case 'thaw': frozen = undefined; break;
-    case 'watch': tell(eye, m); break;
+    case 'watch': tell(eye, m); watch(m.areas); break;
+    case 'blind': streams.blind(m.on); break;
     case 'stop': void stop(); break;
   }
 });

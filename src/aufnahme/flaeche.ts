@@ -67,3 +67,39 @@ function dashes([x, y, w, h]: Rect, n: number): Rect[] {
   for (let at = 0; at < long; at += 2 * n) { const len = Math.min(n, long - at); out.push(w > h ? [x + at, y, len, h] : [x, y + at, w, len]); }
   return out;
 }
+
+/* ---- Ohne Windows: Chromium nennt die Bildschirme in skalierten Punkten, je Bildschirm mit eigenem Faktor */
+/** Ein Bildschirm, wie Electron ihn beschreibt. nativeOrigin gibt es nur unter X11 */
+export interface Display { id: number; label?: string; bounds: Area; scaleFactor: number; nativeOrigin?: { x: number; y: number } }
+export interface Placed extends Screen { id: number; device: string; primary: boolean; dpi: number }
+/**
+ * Dieselben Bildschirme in echten Bildpunkten, der Hauptbildschirm zuerst. X11 kennt solche Koordinaten selbst. macOS nicht: Dort rückt der größte Faktor die Ecken auseinander,
+ * so überschneidet sich nichts, und jeder Punkt gehört zu genau einem Bildschirm. Zwischen verschieden skalierten bleibt dabei ein Spalt, in dem nichts ist.
+ */
+export function placed(all: Display[], primary: number): Placed[] {
+  const most = Math.max(1, ...all.map((d) => d.scaleFactor));
+  return all.map((d) => {
+    const { bounds: b, scaleFactor: scale } = d, o = d.nativeOrigin ?? { x: b.x * most, y: b.y * most };
+    return { id: d.id, device: d.label || String(d.id), x: Math.round(o.x), y: Math.round(o.y), width: Math.round(b.width * scale), height: Math.round(b.height * scale), primary: d.id === primary, dpi: Math.round(96 * scale), scale };
+  }).sort((a, b) => Number(b.primary) - Number(a.primary) || a.x - b.x || a.y - b.y);
+}
+/** Und zurück, für die Lage eines Fensters: in den Punkten des Bildschirms, auf dem seine Mitte liegt. Ganze Punkte, mehr nimmt Electron nicht */
+export function toDip(rect: Rect, screens: Placed[], all: Display[]): Area {
+  const s = screenAt(screens, [rect[0] + (rect[2] >> 1), rect[1] + (rect[3] >> 1)]), { bounds: b, scaleFactor: k } = all.find((d) => d.id === s.id)!;
+  return { x: Math.round(b.x + (rect[0] - s.x) / k), y: Math.round(b.y + (rect[1] - s.y) / k), width: Math.round(rect[2] / k), height: Math.round(rect[3] / k) };
+}
+/** Was davon ein Strom liefern kann: nur ein Bildschirm, der mit der Mitte, und links und oben auf geraden Punkten, denn je zwei teilen sich die Farbe */
+export function onOne(rect: Rect, screens: Placed[]): Rect {
+  const s = screenAt(screens, [rect[0] + (rect[2] >> 1), rect[1] + (rect[3] >> 1)]), [x, y, w, h] = clip(rect, rectOf(s)) ?? rectOf(s), dx = (x - s.x) % 2, dy = (y - s.y) % 2;
+  return [x - dx, y - dy, w + dx, h + dy];
+}
+/** Die Balken eines Rahmens (Lage im Fenster), die in keinem anderen Bereich lägen. Nur nötig, wo die Aufnahme sie sähe */
+export const clear = (window: Rect, bars: Rect[], taken: Rect[]): Rect[] => bars.filter(([x, y, w, h]) => !taken.some((t) => clip([window[0] + x, window[1] + y, w, h], t)));
+/** Ein Platz für den Hinweis, den keine Aufnahme sieht: oben in der Mitte, sonst an einer anderen Stelle am Rand, sonst auf einem anderen Bildschirm. undefined = es gibt keinen */
+export function spot<S extends Screen>(screens: S[], w: number, h: number, taken: Rect[]): Rect | undefined {
+  for (const s of screens) {
+    const pw = Math.round(w * s.scale), ph = Math.round(h * s.scale), gap = Math.round(8 * s.scale), xs = [s.x + (s.width - pw >> 1), s.x + gap, s.x + s.width - pw - gap];
+    for (const y of [s.y + gap, s.y + s.height - ph - gap]) for (const x of xs) if (!taken.some((t) => clip([x, y, pw, ph], t))) return [x, y, pw, ph];
+  }
+  return undefined;
+}

@@ -311,13 +311,41 @@ export interface Turn {
   /** Anzahl Werkzeugaufrufe zwischen dieser und der vorigen Antwort */
   tools?: number;
   images?: number;
+  /** Subagents, die Claude zwischen der vorigen und dieser Antwort gestartet hat, in dieser Reihenfolge */
+  agents?: AgentRun[];
+  /** Kennungen von Assets, die zu dieser Stelle gehören: was Claude seit der vorigen Antwort geschrieben oder in dieser genannt hat; bei dir die Bilder deiner Nachricht. Höchstens 12 */
+  assets?: string[];
+}
+
+/** Ein Subagent im Verlauf. id gilt nur zusammen mit der Sitzung, siehe agentHistory */
+export interface AgentRun {
+  id: string;
+  /** Womit Claude ihn beauftragt hat, in wenigen Wörtern; '' = nicht bekannt */
+  title: string;
+  /** Art, etwa „Explore“ oder „general-purpose“; '' = nicht bekannt */
+  type: string;
+  /** Modellkennung wie in Usage.models; '' = noch keine Antwort */
+  model: string;
+  at: number;
+  /** Wann er zuletzt etwas getan hat */
+  until: number;
+  state: 'laeuft' | 'fertig' | 'abgebrochen';
+  /** Werkzeugaufrufe insgesamt */
+  steps: number;
 }
 
 export interface History {
   turns: Turn[];
   /** Byte-Position, ab der noch Älteres nachgeladen werden kann (0 = Anfang erreicht) */
   before: number;
+  /** Was seit der letzten Antwort geschieht, solange noch keine neue dasteht. Nur am Ende des Verlaufs. at = Zeit der letzten Antwort oder deiner Nachricht danach. Es steht auch da, wenn die Sitzung mitten darin endete: Ob sie noch arbeitet, sagt Session.live */
+  now?: { at: number; tools: number; agents: AgentRun[] };
 }
+
+/** Eintrag eines Ordners im Projekt. at = zuletzt geändert */
+export interface FileEntry { name: string; folder: boolean; size: number; at: number; /** Verknüpfung: folgt ihr nicht von selbst */ link?: true }
+/** Ein Ordner im Projekt. dir '' = Der Ordner gehört nicht dazu oder ist weg. rest = so viele Einträge stehen nicht in der Liste */
+export interface FileList { dir: string; entries: FileEntry[]; rest: number }
 
 export interface SearchHit {
   sessionId: string;

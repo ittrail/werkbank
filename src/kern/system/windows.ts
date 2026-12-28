@@ -19,9 +19,10 @@ const GetProcessTimes = k32.func('bool GetProcessTimes(intptr process, _Out_ uin
 const GetProcessMemoryInfo = k32.func('bool K32GetProcessMemoryInfo(intptr process, _Inout_ uint8 *counters, uint32 size)');
 const QueryFullProcessImageNameW = k32.func('bool QueryFullProcessImageNameW(intptr process, uint32 flags, _Out_ uint8 *name, _Inout_ uint32 *size)');
 const NtQueryInformationProcess = ntdll.func('int32 NtQueryInformationProcess(intptr process, int32 what, _Out_ uint8 *info, uint32 size, _Out_ uint32 *needed)');
+const ReadProcessMemory = k32.func('bool ReadProcessMemory(intptr process, uint64 address, _Out_ uint8 *into, uint64 size, _Out_ uint64 *got)');
 const GetExtendedTcpTable = iphlp.func('uint32 GetExtendedTcpTable(_Out_ uint8 *table, _Inout_ uint32 *size, bool sorted, uint32 family, int32 kind, uint32 reserved)');
 
-const LISTENERS_WITH_PID = 3, IPV4 = 2, IPV6 = 23, SNAP_PROCESSES = 2, READ_LIMITED = 0x1000, COMMAND_LINE = 60;
+const LISTENERS_WITH_PID = 3, IPV4 = 2, IPV6 = 23, SNAP_PROCESSES = 2, READ_LIMITED = 0x1000, READ_MEMORY = 0x410, BASICS = 0, COMMAND_LINE = 60;
 
 /** Alle Prozesse mit Nummer, Eltern-Nummer und Name. */
 export function processes(): Map<number, Proc> {
@@ -60,6 +61,19 @@ export function describe(p: Proc): Proc {
     if (NtQueryInformationProcess(h, COMMAND_LINE, info, info.length, [0]) === 0) p.cmd = info.toString('utf16le', 16, 16 + info.readUInt16LE(0));
     return p;
   }, p);
+}
+
+/** Arbeitsordner eines Programms. Windows verrät ihn nirgends, er steht nur bei den Startangaben im Programm selbst. '' = gehört einem anderen Konto oder ist schon weg. */
+export function folder(pid: number): string {
+  const h = OpenProcess(READ_MEMORY, false, pid);
+  if (!Number(h)) return '';
+  try {
+    const read = (at: bigint, size: number): Buffer | undefined => { const b = Buffer.alloc(size), got = [0]; return at && ReadProcessMemory(h, at, b, size, got) && Number(got[0]) === size ? b : undefined; };
+    const basics = Buffer.alloc(48); // PROCESS_BASIC_INFORMATION, PEB und RTL_USER_PROCESS_PARAMETERS auf 64 Bit
+    if (NtQueryInformationProcess(h, BASICS, basics, basics.length, [0]) !== 0) return '';
+    const start = read(basics.readBigUInt64LE(8) + 0x20n, 8), at = start && read(start.readBigUInt64LE() + 0x38n, 16), length = at?.readUInt16LE(0) ?? 0;
+    return (length && read(at!.readBigUInt64LE(8), length)?.toString('utf16le')) || '';
+  } catch { return ''; } finally { CloseHandle(h); }
 }
 
 /** Arbeitsspeicher aller claude.exe in MB nach PID. */
@@ -163,7 +177,7 @@ function real(p: string): string {
 export const windows: System = {
   // Port 135 und alles bis Nummer 4 gehören Windows selbst
   look: async () => { const ports = listeners().filter((l) => l.pid > 4 && l.port !== 135); return { procs: processes(), ports }; },
-  describe: async (list) => { for (const p of list) describe(p); },
+  describe: async (list) => { for (const p of list) describe(p); }, folder,
   claudeMemory: async () => claudeMemory(),
   endClaude, findClaude, defaultRoots, folders,
   running: ({ pid }) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } },

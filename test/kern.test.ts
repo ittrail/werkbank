@@ -12,7 +12,7 @@ import { after, before, test } from 'node:test';
 import { build, type Metafile } from 'esbuild';
 import type { Kern } from '../src/kern/kern';
 import type { Umgebung } from '../src/kern/umgebung';
-import type { State } from '../src/shared/types';
+import type { FileList, State } from '../src/shared/types';
 import { ROUTES } from '../src/remote/routes';
 import { NODE } from './node';
 import { meetingId } from '../src/shared/projects';
@@ -57,17 +57,17 @@ test('Der Kern enthält kein Electron und nichts aus der Desktop-App', () => {
 });
 
 const need = createRequire(import.meta.url);
-type Seen = { patches: Partial<State>[]; out: Map<string, string>; toasts: unknown[]; trashed: string[]; exits: string[]; order: string[]; sizes: [string, number, number, boolean][] };
+type Seen = { patches: Partial<State>[]; out: Map<string, string>; toasts: unknown[]; trashed: string[]; exits: string[]; order: string[]; sizes: [string, number, number, boolean][]; whole: [string, number | undefined, number][] };
 function make(dir: string, more: Partial<Umgebung> = {}): { kern: Kern; seen: Seen } {
   const { createKern } = need(path.join(OUT, 'kern.js')) as typeof import('../src/kern/kern'), { nodeHost } = need(path.join(OUT, 'node-host.js')) as typeof import('../src/kern/node-host');
-  const seen: Seen = { patches: [], out: new Map(), toasts: [], trashed: [], exits: [], order: [], sizes: [] };
+  const seen: Seen = { patches: [], out: new Map(), toasts: [], trashed: [], exits: [], order: [], sizes: [], whole: [] };
   const u: Umgebung = {
     dir, version: '9.9.9', indexer: path.join(OUT, 'indexer.js'), terminalHost: () => nodeHost(path.join(OUT, 'terminal-host.js')),
     encrypt: (x) => 'probe:' + Buffer.from(x).toString('base64'), decrypt: (x) => (x.startsWith('probe:') ? Buffer.from(x.slice(6), 'base64').toString() : ''),
     trash: async (f) => { await fs.promises.rm(f, { recursive: true }); seen.trashed.push(f); }, thumb: async () => PNG,
     languages: () => ['en-GB'], region: () => 'en-GB', attended: () => false, visible: () => false, resting: () => true,
     trace: (kind, text) => { if (kind === 'start') seen.order.push(text); },
-    on: { patch: (p) => { seen.patches.push(p); }, termData: (id, d) => { seen.out.set(id, (seen.out.get(id) ?? '') + d); }, termExit: (e) => { seen.exits.push(e.ptyId); }, termSize: (e) => { seen.sizes.push([e.ptyId, e.cols, e.rows, e.mine]); }, toast: (_k, m) => { seen.toasts.push(m); }, language: () => { seen.order.push('Sprache'); } },
+    on: { patch: (p) => { seen.patches.push(p); }, termData: (id, d, left, whole) => { if (whole) seen.whole.push([d, left, seen.sizes.length]); else seen.out.set(id, (seen.out.get(id) ?? '') + d); }, termExit: (e) => { seen.exits.push(e.ptyId); }, termSize: (e) => { seen.sizes.push([e.ptyId, e.cols, e.rows, e.mine]); }, toast: (_k, m) => { seen.toasts.push(m); }, language: () => { seen.order.push('Sprache'); } },
   };
   return { kern: createKern({ ...u, ...more }), seen };
 }
@@ -179,6 +179,8 @@ test('Terminal: öffnen, tippen, lesen, Größe, schließen', async () => {
   assert.match(await kern.call('replay', [r.ptyId]) as string, /kern42/);
   // Der Erste, der gleich hinsieht, antwortet dem Programm; für alle danach und für jeden, der spät kommt, ist es Verlauf
   const t = kern.ptys.get(r.ptyId)!, look = () => kern.call('firstLook', [r.ptyId]); t.startedAt = Date.now(); assert.deepEqual([await look(), await look(), await kern.call('firstLook', ['gibt es nicht'])], [true, false, false]);
+  // Dasselbe als eigenes Stück in der Reihe der laufenden Ausgabe, noch während des Aufrufs und nach der Größe
+  (t as { looked?: boolean }).looked = false; seen.sizes.length = 0; const text = kern.ptys.replay(r.ptyId); void kern.call('showTerm', [r.ptyId]); void kern.call('showTerm', [r.ptyId]); assert.deepEqual(seen.whole, [[text, undefined, 1], [text, 0, 2]]);
   const old = await kern.call('openShell', [{ projectId: project, cwd: PROJECT, ...SIZE }]) as { ptyId: string }; await until('Prozess', () => kern.ptys.get(old.ptyId)?.pid);
   kern.ptys.get(old.ptyId)!.startedAt -= 11_000; assert.equal(await kern.call('firstLook', [old.ptyId]), false); kern.call('closeTerm', [old.ptyId]); seen.exits.length = 0;
   kern.call('resize', [r.ptyId, 71, 23]);
@@ -308,8 +310,31 @@ test('Eine Sitzung aus einem fremden Terminal bleibt nach ihrem Ende da, auch we
   } finally { fs.rmSync(file, { force: true }); }
 });
 
+test('Dateien des Projekts: Ordner ansehen, Text lesen, alles andere über wb://file, und nichts außerhalb', async () => {
+  const at = (...p: string[]): string => path.join(PROJECT, 'ansehen', ...p), list = async (dir: string, id = project) => await kern.call('listFiles', [id, dir]) as FileList, text = (f: string) => kern.call('fileText', [project, f]) as Promise<string>;
+  const out = path.join(HOME, 'draussen'); fs.mkdirSync(at('Bilder'), { recursive: true }); fs.mkdirSync(at('.git')); fs.mkdirSync(out); fs.writeFileSync(path.join(out, 'x.md'), 'draußen');
+  const files: Record<string, string | Buffer> = { 'Teil 10.stl': 'solid', 'teil 2.STL': 'solid', '.env': 'A=1', 'seite.html': '<script>1</script>', 'über.md': 'Grüß dich', 'leer.txt': '', 'ps.txt': Buffer.from('\ufeffGröße', 'utf16le'), 'excel.csv': Buffer.from('Stütze;Größe', 'latin1'), 'gross.log': '1234567€'.repeat(250_000) };
+  for (const [f, d] of Object.entries(files)) fs.writeFileSync(at(f), d);
+  fs.symlinkSync(out, at('Verweis'), 'junction'); fs.utimesSync(at('.env'), 1_700_000_000, 1_700_000_000);
+  const l = await list(at()); assert.deepEqual([l.dir, l.rest], [at(), 0]);
+  assert.deepEqual(l.entries.map((e) => e.name), ['.git', 'Bilder', 'Verweis', '.env', 'excel.csv', 'gross.log', 'leer.txt', 'ps.txt', 'seite.html', 'teil 2.STL', 'Teil 10.stl', 'über.md']);
+  assert.deepEqual(l.entries.filter((e) => e.folder || e.name === '.env'), [...['.git', 'Bilder'].map((name) => ({ name, folder: true, size: 0, at: l.entries.find((e) => e.name === name)!.at })), { name: 'Verweis', folder: true, size: 0, at: l.entries[2].at, link: true }, { name: '.env', folder: false, size: 3, at: 1_700_000_000_000 }]);
+  assert.equal((await list('')).dir, PROJECT); assert.ok((await list('')).entries.some((e) => e.name === 'ansehen' && e.folder)); assert.deepEqual((await list(at('Verweis'))).entries.map((e) => e.name), ['x.md'], 'am eigenen PC darf man einer Verknüpfung folgen');
+  for (const [dir, id] of [[HOME], [path.join(PROJECT, '..')], [PROJECT + '2'], [at('..', '..', '..')], [at('gibt-es-nicht')], [at('.env')], ['ansehen'], [PROJECT, 'gibt-es-nicht'], [PROJECT, '']]) assert.deepEqual(await list(dir!, id), { dir: '', entries: [], rest: 0 }, `${dir} ${id}`);
+  assert.deepEqual([await text(at('über.md')), await text(at('leer.txt')), await text(at('ps.txt')), await text(at('excel.csv'))], ['Grüß dich', '', 'Größe', 'Stütze;Größe']);
+  const big = await text(at('gross.log')); assert.equal(Buffer.byteLength(big), 1_500_000); assert.ok(!big.includes('\ufffd'));
+  for (const f of ['', at(), at('fehlt.md'), path.join(out, 'x.md'), at('..', '..', '..', 'draussen', 'x.md'), 'über.md']) await assert.rejects(text(f), `${f} ist kein leerer Text`);
+  const wb = async (f: string, id = project) => (await kern.file('file', id, f))?.type;
+  assert.deepEqual([await wb(at('teil 2.STL')), await wb(at('seite.html')), await wb(at('.env')), await wb(at('über.md'))], ['model/stl', 'text/plain; charset=utf-8', 'application/octet-stream', 'text/plain; charset=utf-8']);
+  for (const [f, id] of [[path.join(out, 'x.md')], [at('fehlt')], [at('Bilder')], [''], [at('über.md'), 'gibt-es-nicht']]) assert.equal(await wb(f!, id), undefined, f);
+  assert.deepEqual([kern.projectFile(project, at('a', '..', 'b.md')), kern.projectFile(project, out), kern.projectFile('', at())], [at('b.md'), '', '']);
+  // Mehr als 5000 Einträge: Der Rest wird gezählt
+  for (let i = 0; i < 5003; i++) fs.writeFileSync(at('Bilder', `${i}.txt`), ''); const many = await list(at('Bilder')); assert.deepEqual([many.entries.length, many.rest, many.entries[4999].name], [5000, 3, '4999.txt']);
+  fs.unlinkSync(at('Verweis')); fs.rmSync(at(), { recursive: true });
+});
+
 test('Was ein Fenster braucht, kennt er nicht, und was Gegenstellen dürfen, kann er alles', () => {
-  for (const m of ['pickFolder', 'clipboardText', 'recorderStart', 'openAsset', 'gibtEsNicht', 'constructor']) assert.throws(() => kern.call(m, []), /Unbekannter Aufruf/);
+  for (const m of ['pickFolder', 'clipboardText', 'recorderStart', 'openAsset', 'openFile', 'gibtEsNicht', 'constructor']) assert.throws(() => kern.call(m, []), /Unbekannter Aufruf/);
   const can = new Set([...kern.methods.asks, ...kern.methods.tells]);
   assert.deepEqual(Object.entries(ROUTES).filter(([k, r]) => 'right' in r && !can.has(k)).map(([k]) => k), []);
 });

@@ -5,9 +5,11 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { AppFinder } from '../src/kern/apps';
+import { findProject } from '../src/shared/projects';
 
 // Lädt kernel32.dll, darum erst hier und nur unter Windows. Linux und macOS prüft system.test.ts
-const windows = process.platform === 'win32', { claudeMemory, describe, endClaude, listeners, processes } = windows ? await import('../src/kern/system/windows') : ({} as typeof import('../src/kern/system/windows'));
+const windows = process.platform === 'win32', { claudeMemory, describe, endClaude, folder, listeners, processes } = windows ? await import('../src/kern/system/windows') : ({} as typeof import('../src/kern/system/windows'));
 const test = (name: string, f: () => unknown): unknown => run(name, { skip: !windows && 'nur Windows', timeout: 120_000 }, async () => { await f(); });
 
 test('findet den eigenen Prozess mit Eltern, Programmdatei, Befehlszeile und Startzeit', () => {
@@ -30,6 +32,19 @@ test('ordnet einen lauschenden Port dem Prozess zu, auf IPv4 und IPv6', async ()
   }
 });
 
+test('Web-App: Lebt die Sitzung nicht mehr, die sie gestartet hat, zählt ihr Arbeitsordner, auch ohne Pfad in der Befehlszeile', async () => {
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'wb-waise-'))), a = path.join(d, 'pro jekt Übergabe'), pids: number[] = []; fs.mkdirSync(a);
+  try {
+    const code = `const s=require('node:http').createServer((q,r)=>{r.setHeader('content-type','text/html');r.end('<title>Waise</title>')}).listen(0,'127.0.0.1',()=>require('node:fs').writeFileSync('port.txt',process.pid+' '+s.address().port))`;
+    // Der mittlere Prozess startet den Server und geht gleich, wie eine Sitzung, die beendet wurde
+    const mid = (cwd: string): Promise<void> => new Promise((ok) => { spawn(process.execPath, ['-e', `require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(code)}],{cwd:${JSON.stringify(cwd)},detached:true,stdio:'ignore',windowsHide:true}).unref()`], { stdio: 'ignore', windowsHide: true }).once('exit', () => ok()); });
+    const born = async (cwd: string): Promise<{ pid: number; port: number }> => { await mid(cwd); for (let i = 0; i < 200; i++) { const [pid, port] = (fs.existsSync(path.join(cwd, 'port.txt')) ? fs.readFileSync(path.join(cwd, 'port.txt'), 'utf8') : '').split(' ').map(Number); if (port) { pids.push(pid); return { pid, port }; } await new Promise((r) => setTimeout(r, 50)); } throw new Error('Der Server startet nicht'); };
+    const x = await born(a), y = await born(d), list = [{ id: 'a', root: a, dirs: [] }];
+    assert.equal(folder(x.pid).replace(/\\+$/, ''), a); assert.equal(folder(4), '', 'fremdes Konto');
+    const apps = await new AppFinder().find({ projectByPath: (f) => findProject(f, list), owner: () => undefined });
+    assert.deepEqual(apps.filter((p) => p.pid === x.pid).map((p) => [p.projectId, p.title, p.port]), [['a', 'Waise', x.port]]); assert.ok(!apps.some((p) => p.pid === y.pid), 'außerhalb jedes Projekts');
+  } finally { for (const p of pids) try { process.kill(p); } catch { /* schon weg */ } await new Promise((r) => setTimeout(r, 300)); fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+});
 test('Speicherwerte sind plausibel', () => {
   // Gezählt wird mit allen Hilfsprozessen: Eine Sitzung, die gerade etwas Großes baut, belegt auch einmal viel, eine eben startende fast nichts
   const all = [...claudeMemory().values()], total = os.totalmem() / 1048576, bad = all.filter((mb) => !(mb >= 0 && mb < total * 4));

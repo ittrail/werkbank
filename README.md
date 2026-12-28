@@ -61,7 +61,8 @@ Apple. The packages for Linux are not signed, so compare them with the checksums
 **The versions for macOS and Linux are new.** We have tested the version for Intel chips only on a Mac
 with an Apple chip, through Rosetta, and not on a real Intel Mac yet. On Linux we have tested it with
 a window in Ubuntu 24.04 inside Windows (WSL), but not on a real desktop such as GNOME or KDE yet. If something does not work there, please
-[tell us](https://github.com/ittrail/werkbank/issues). Recording meetings only works on Windows so far.
+[tell us](https://github.com/ittrail/werkbank/issues). Recording meetings works on Windows. On Linux it works with X11 only and without
+the sound of the other side, on the Mac not yet.
 
 On a computer without a screen, use the
 [service without a window](https://github.com/ittrail/werkbank-headless).
@@ -72,17 +73,28 @@ On a computer without a screen, use the
 |---|---|
 | Needs you | Sessions that wait for an answer or approval, or that have finished and not been looked at |
 | Agents | All Claude sessions of the project, also those in other terminals, with the sign and name of their terminal tab |
-| Assets | What you pasted or dropped, and what Claude created in the project |
+| Assets | What you pasted or dropped, and what Claude and its subagents created in the project. 3D models (STL, 3MF, GLB, OBJ) open here too |
+| Files | The folder of the project, only for viewing |
 | Running apps | Web servers started from the project folder, with a browser view |
 | Schedules | Tasks that start by themselves: once, daily or on certain days |
 | Sitebin | Sites published from the project on [Sitebin](https://github.com/ittrail/sitebin.io), with their view password (encrypted with your account on the computer) |
 | Links | Addresses from the sessions; star the important ones |
 | Contacts | Kept by hand |
-| Meetings | Recordings with sound, screen areas, screenshots and marked passages. Recording needs Windows |
+| Meetings | Recordings with sound, screen areas, screenshots and marked passages. Recording needs Windows, or Linux with X11 |
 
 `F1` shows all keys. The two that matter most: `Ctrl+Space` jumps anywhere, also by a sentence that you or
 Claude once wrote. `Ctrl+Shift+Space` goes to the next session that needs you. On the Mac they are `⌘K` and
 `⇧⌘K`.
+
+## Terminal or history
+
+A running session starts with its terminal, exactly as Claude Code draws it. At the top of the session, or with
+`Ctrl+Shift+L` (`⌘L` on the Mac), you switch to the history and carry on the conversation there:
+
+- Your messages, Claude's answers and the files that belong to them are below each other. Pictures, 3D models, sound and
+  video are shown directly.
+- Subagents are closed lines. Opened, they show what they did.
+- If Claude is working, your message waits its turn. Questions from Claude are answered in the terminal; your draft stays.
 
 ## Limits, usage and schedules
 
@@ -108,9 +120,9 @@ Claude once wrote. `Ctrl+Shift+Space` goes to the next session that needs you. O
   middle of something.
 - **Sessions in other terminals** can be read. "Bring here" ends them there and continues them
   in Werkbank.
-- **Two recorders.** In the settings you can choose a new one. It records sound as M4A and, if you want, writes a
+- **Two recorders.** On Windows you can choose a new one in the settings; on Linux there is only this one. It records sound as M4A and, if you want, writes a
   timeline of clicks and errors from Werkbank's browser. It has not been used much yet, so the previous one stays
-  the default.
+  the default on Windows.
 - **Screen videos** of the previous recorder are written by the H.264 encoder that comes with Windows. Windows N
   lacks it until you add the "Media Feature Pack" under "Optional features"; until then Werkbank only records sound
   and screenshots, and says so. Areas larger than 4096 × 2304 pixels (about two 4K screens) are scaled down. The scale is in the

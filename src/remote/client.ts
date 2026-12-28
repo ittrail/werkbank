@@ -12,7 +12,7 @@ import { ITSELF } from '../shared/terminal';
 import type { PeerInfo, PeerSystem, State } from '../shared/types';
 import { EXIT, fit, one, TERM, type Fit } from './routes';
 import { apply, blank, clean } from './sync';
-import { PROTOCOL, RelayError, type Secure, type TermSink } from './types';
+import { PROTOCOL, RelayError, type FileKind, type Secure, type TermSink } from './types';
 import { budget, cut, exactly, GRACE, H2, LINE_WINDOW, over, parse, PeerError, readAll, readLines, watchdog } from './wire';
 
 export interface ClientOptions {
@@ -455,7 +455,7 @@ export class PeerClient {
 
   /* ---------------------------------------------------------------- Dateien, Ablage, Tunnel */
 
-  async file(kind: 'asset' | 'thumb' | 'meeting', id: string, rel?: string, range?: string): Promise<FarFile> {
+  async file(kind: FileKind, id: string, rel?: string, range?: string): Promise<FarFile> {
     const s = await this.ready(), path = ['datei', kind, id, ...(rel === undefined ? [] : [rel])].map(encodeURIComponent).join('/');
     const { r, head } = await this.open(s, { ':path': `/${path}`, ...(range ? { range } : {}) });
     const status = Number(head[':status']), length = status === 416 ? 0 : Number(head['content-length'] ?? NaN);

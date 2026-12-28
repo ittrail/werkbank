@@ -31,6 +31,7 @@ rechnet die Werkbank nichts um.
   Gefragt wird bei jeder Antwort, auch bei angehängten: Die Kopie kann beim ersten Lesen erst halb da sein. Beide Dateien werden mit fsync geschrieben, denn die Summen gelöschter Verläufe gibt es sonst nirgends.
   Steht dieselbe Antwort in zwei Dateien mit verschiedenem Stand, gilt die zuerst gelesene. Verglichen mit einer unabhängigen Rechnung (7 GB, 103.005 Antworten, 135 Tage): 134 Tage gleich, einer 0,1 % darunter.
 - Gespeichert werden Summen je Stunde (UTC), Sitzung, Modell und Agent. Sie bleiben, auch wenn Claude Code den Verlauf löscht.
+- Nebenbei hält derselbe Thread unter `written` fest, welche Ergebnisdateien Agents mit Write oder Edit geschrieben haben. Das Feld ist ein Zusatz: Was vor 1.4 gezählt wurde, liest dafür niemand noch einmal.
 - Zu welchem Projekt eine Sitzung gehört, entscheidet der Kern bei der Abfrage. Was zu keinem gehört, steht unter „Ohne Projekt“; die Gesamtsumme enthält immer alles.
 
 ## 4. Schnittstelle

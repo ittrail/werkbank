@@ -20,19 +20,20 @@ import { Unsaved } from './speicher';
 import { ownerOf, Store } from './store';
 import { AppFinder, startScripts } from './apps';
 import { listMeetings, readMeeting, unlink, writeProtocol } from './meetings';
-import { readTurns } from './history';
-import { copyInto, openFile, readPasted, readText, receiveInto, receiveMeeting, type FileSource } from './files';
+import { agentFile } from './agenten';
+import { assetFinder, readTurns, type Around } from './history';
+import { copyInto, listDir, openFile, readPasted, readText, receiveInto, receiveMeeting, type FileSource } from './files';
 import { system } from './system';
 import type { Umgebung } from './umgebung';
 import { Hub } from '../remote/hub';
 import { blank } from '../remote/sync';
 import { guard, scope } from '../remote/share';
-import type { FileCheck, HostFile, TermSink } from '../remote/types';
+import type { FileCheck, FileKind, HostFile, TermSink } from '../remote/types';
 import { Refused } from '../remote/routes';
 import { PeerError } from '../remote/wire';
 import { peerOf } from '../shared/peer';
 import { ITSELF } from '../shared/terminal';
-import { basename, findProject, isTempDir, meetingId, norm, place } from '../shared/projects';
+import { basename, findProject, isTempDir, meetingId, norm, place, under } from '../shared/projects';
 import { kindOf } from '../shared/mining';
 import { endings } from '../shared/ending';
 import { locale, msg, pickLang, setLang, t, type Msg } from '../shared/i18n';
@@ -55,7 +56,9 @@ export interface Kern {
   /** Aufruf der eigenen Oberfläche; geht bei Bedarf an Gegenstellen. Was ein Fenster braucht (Dialoge, Zwischenablage), kennt der Kern nicht und wirft */
   call(method: string, args: readonly unknown[]): unknown;
   /** Eigene Datei zu einer wb-Adresse. Die von Gegenstellen holt hub.fileOf */
-  file(kind: 'asset' | 'thumb' | 'meeting', id: string, rel?: string): Promise<HostFile | undefined>;
+  file(kind: FileKind, id: string, rel?: string): Promise<HostFile | undefined>;
+  /** Voller Pfad im Ordner eines eigenen Projekts; '' = gehört nicht dazu */
+  projectFile(projectId: string, path: string): string;
   /** Legt ein Bild aus der Zwischenablage im Projekt ab, auch auf einem anderen Rechner. Liefert den Pfad dort */
   addImage(projectId: string, png: Buffer): Promise<string>;
   /** Nimmt einen Ordner mit einer Aufnahme ins Projekt auf. '' = dort ist keine */
@@ -128,6 +131,7 @@ export function createKern(u: Umgebung): Kern {
   const model = new Model(store, ptys, (what) => { if (what === 'sessions') for (const id of sinks.keys()) asked.look(id); refresh(what); }, (id) => (id === viewingSession && u.attended()) || [...farViews.values()].includes(id));
   model.onSessionChanged = termInfo;
   const limits = new Limits(path.join(store.dir, 'cache'), CLAUDE_DIR, () => refresh('limits')), counting = new Counting(), searching = new Searching(() => refresh('progress'));
+  counting.onWritten = (files) => model.addWritten(files);
   model.onMetas = (metas) => searching.files(metas.map(({ id, file, size }) => ({ id, file, size })));
   /** Sitzung, die eine Gegenstelle mit dem Recht „arbeiten“ gerade vor sich hat: Sie gilt damit als gesehen */
   const farViews = new Map<string, string>();
@@ -247,6 +251,16 @@ export function createKern(u: Umgebung): Kern {
   }
   const meeting = (id: string) => current?.meetings.find((m) => m.id === id);
   const asset = (id: string) => foundAssets.find((a) => a.id === id);
+  /** Ob ein Ort im Ordner eines Projekts liegt, gilt hier nach dem Pfad: Verknüpfungen darin darf man am eigenen PC folgen. Für Gegenstellen prüft share.ts auch, wohin sie führen */
+  const projectFile = (projectId: string, raw: string): string => {
+    const p = state().projects.find((x) => x.id === projectId), f = p && (raw ? path.isAbsolute(raw) && path.resolve(raw) : p.root);
+    return f && [p.root, ...p.dirs].some((d) => under(f, path.resolve(d))) ? f : '';
+  };
+  /** Was ein Verlauf über seine Sitzung wissen muss: ob sie läuft und welche Assets es zu ihr gibt */
+  const around = (id: string): Around => {
+    const s = state().sessions.find((x) => x.id === id), m = model.metas.get(id), projectId = s?.projectId ?? (m ? model.projectOf(m.cwd, id) : '');
+    return { live: s?.live && { since: s.live.startedAt, busy: s.live.status === 'busy' }, assets: assetFinder(foundAssets.filter((a) => a.projectId === projectId), id), pasted: (off, n) => { const k = `p${id}-${off}-${n}`; return model.pasted.has(k) ? k : undefined; } };
+  };
 
   /* ---------------------------------------------------------------- Verbrauch */
 
@@ -492,7 +506,11 @@ export function createKern(u: Umgebung): Kern {
       model.refreshLive(); push();
       return items.filter((x) => done.has(x.l!.pid)).map((x) => x.id);
     },
-    history: async (id: string, before?: number) => { const f = model.fileOf(id); return f ? readTurns(f, before) : { turns: [], before: 0 }; },
+    history: async (id: string, before?: number) => { const f = model.fileOf(id); return f ? readTurns(f, before, undefined, around(id)) : { turns: [], before: 0 }; },
+    agentHistory: async (id: string, agentId: string, before?: number) => {
+      const session = model.fileOf(id), f = session && await agentFile(session, agentId), a = around(id);
+      return f ? readTurns(f, before, 30, { session, assets: a.assets, live: a.live && { ...a.live, busy: false } }) : { turns: [], before: 0 };
+    },
     search: (q: string) => model.search(q),
     searchAnswers: (q: string) => searching.ask('', q, state().sessions.map((s) => s.id)),
     usage: async (_peer: string, edges: number[]) => usage(edges),
@@ -507,6 +525,8 @@ export function createKern(u: Umgebung): Kern {
     addAssets: (projectId: string, paths: string[]) => { const out = paths.filter((p) => p && fs.existsSync(p) && fs.statSync(p).isFile()).map((p) => copyInto(dirFor(projectId, 'Assets'), p)); refresh('finds'); return out; },
     // Nur den Anfang lesen: Ein großes Video als Text angefordert hielte sonst alles an
     assetText: async (id: string, check?: FileCheck) => { const a = asset(id); return a?.path ? readText(a.path, check, 1_500_000) : ''; },
+    listFiles: async (projectId: string, dir: string) => { const d = projectFile(projectId, dir); return d ? listDir(d) : { dir: '', entries: [], rest: 0 }; },
+    fileText: async (projectId: string, file: string, check?: FileCheck) => { const f = file && projectFile(projectId, file); if (!f) throw new Refused('ordner'); return readText(f, check, 1_500_000); },
     assetFile: (id: string) => {
       const a = asset(id), p = model.pasted.get(id);
       if (!p) return a?.path ?? '';
@@ -562,6 +582,12 @@ export function createKern(u: Umgebung): Kern {
     write: (id: string, d: string) => { if (!d || ITSELF.test(d) || asked.here(id)) ptys.write(id, d); },
     resize: (id: string, c: number, r: number) => ptys.resize(id, c, r),
     closeTerm: (id: string) => ptys.kill(id),
+    showTerm: (id: string) => {
+      const tell = (text: string, left?: number) => u.on.termData?.(id, text, left, true);
+      // Von drüben kommt der Inhalt als Strom. Ab jetzt gilt also schon das nächste Stück
+      if (peerOf(id)) { tell(''); void hub.call('replay', [id], () => ''); return; }
+      const first = ptys.firstLook(id), x = ptys.get(id); if (x) sizeHere(x); tell(ptys.replay(id), first ? undefined : 0);
+    },
     viewing: (ids: string[], sessionId: string) => { look(ids); viewingSession = sessionId; if (sessionId && u.attended()) model.seen(sessionId); },
     seen: (id: string) => model.seen(id),
     setKeep: (id: string, keep: boolean) => { if (keep) store.db.keep[id] = true; else delete store.db.keep[id]; own('sessions'); },
@@ -616,7 +642,7 @@ export function createKern(u: Umgebung): Kern {
 
   /* ---------------------------------------------------------------- Andere Werkbanken */
 
-  const files: FileSource = { thumbs: u.thumbs, assetPath: (id) => asset(id)?.path || undefined, pasted: (id) => model.pasted.get(id), meetingDir: (id) => meeting(id)?.dir, thumbDir: path.join(store.dir, 'cache', 'vorschau'), thumb: (from, size) => u.thumb(from, size) };
+  const files: FileSource = { thumbs: u.thumbs, assetPath: (id) => asset(id)?.path || undefined, pasted: (id) => model.pasted.get(id), meetingDir: (id) => meeting(id)?.dir, projectFile, thumbDir: path.join(store.dir, 'cache', 'vorschau'), thumb: (from, size) => u.thumb(from, size) };
 
   /** Dieser Rechner aus Sicht der Gegenstellen. Ob sie dürfen, prüft src/remote, bevor hier etwas ankommt. */
   const hub: Hub = new Hub({
@@ -643,6 +669,7 @@ export function createKern(u: Umgebung): Kern {
         if (name === 'searchAnswers') return searching.ask(viewer, a, scope(state(), shareOf(viewer)).sessions.map((s) => s.id));
         // Geprüft hat src/remote schon, aber am Pfad. Dieselbe Frage noch einmal, wenn die Datei offen ist: Dazwischen kann sie zur Verknüpfung nach draußen geworden sein
         if (name === 'assetText' || name === 'meetingText') return method(name)(a, (real: (p: string) => string) => void guard(name, args, shareOf(viewer), state(), { terms: [], real }));
+        if (name === 'fileText') return method(name)(a, b, (real: (p: string) => string) => void guard(name, args, shareOf(viewer), state(), { terms: [], real }));
         const out = await (async () => (name === 'openShell' ? method(name)(a, true) : name === 'openSession' ? openSession(a, viewer, still) : method(name)(...args)))()
           // Dieselbe Meldung läse drüben jemand, als wäre das eigene Laufwerk voll
           .catch((e) => { throw e instanceof Unsaved ? new PeerError(msg('remote.errNotSavedThere')) : e; }) as { ok?: boolean; ptyId?: string } | undefined;
@@ -727,7 +754,7 @@ export function createKern(u: Umgebung): Kern {
       if (name === 'localUrl') return f(...a); // kennt selbst den Weg zu anderen Rechnern
       return name === 'addAssets' && isFar(a) ? hub.addFiles(a[0], a[1]) : hub.call(name, a, f);
     },
-    file: (kind, id, rel) => openFile(files, kind, id, rel),
+    file: (kind, id, rel) => openFile(files, kind, id, rel), projectFile,
     addImage: async (projectId, png) => {
       if (peerOf(projectId)) return hub.addData(projectId, pasteName(), png);
       const file = path.join(dirFor(projectId, 'Assets'), pasteName());

@@ -1,13 +1,18 @@
 /** Alles, was Tabs öffnet. Getrennt von der Komponente, damit jede Stelle der Oberfläche es benutzen kann. */
 import type { DockviewApi, IDockviewPanel, DockviewGroupPanel } from 'dockview-react';
 import { t, type Key } from '../shared/i18n';
+import { canShow } from '../shared/modell';
+import type { Asset } from '../shared/types';
 import { api, project, remember, sessionById, setUi, showDialog, state, toast, ui, type Section, type Spot } from './store';
 import { drop, guessSize, insertText, termOf } from './terminals';
+import { viewOf, wbPath } from './files';
 import { peerOf } from '../shared/peer';
+import { basename } from '../shared/projects';
 import { noteTunnel, trueUrl } from '../shared/tunnel';
 import { fileUrl, host, quote, shellName } from './format';
 import { rightsOf, whyNot } from './rights';
 import { canRecord } from './system';
+import { add, mark, takeBack } from './senden';
 
 export let dock: DockviewApi | undefined;
 export const setDock = (d: DockviewApi | undefined): void => { dock = d; };
@@ -56,6 +61,18 @@ export function nameTabs(): void { for (const p of dock?.panels ?? []) { const k
 
 export function openHome(): void { open('home', 'home', t(NAMES.home), {}); }
 
+/** Wechselt bei einer laufenden Sitzung zwischen Terminal und Verlauf; gemerkt wird es je Sitzung. focus: Die Tastatur geht mit */
+export function read(sessionId: string, on: boolean, focus = true): void {
+  const { [sessionId]: _, ...reading } = ui.reading;
+  setUi({ reading: on ? { ...reading, [sessionId]: true } : reading, spots: { ...ui.spots, [sessionId]: undefined } });
+  // Wo man nur ansehen darf, gibt es im Verlauf kein Eingabefeld: Dann blättern die Pfeiltasten
+  if (focus) requestAnimationFrame(() => { if (!on || rightsOf(sessionId).work) focusPane(); else find((p) => p.sessionId === sessionId)?.view.content.element.querySelector<HTMLElement>('.reader-scroll')?.focus(); });
+}
+/** Die Taste dafür, im Tab, der gerade vorne ist */
+export function switchView(): void {
+  const id = (dock?.activePanel?.params as Params | undefined)?.sessionId as string | undefined, t = termOf(sessionById(id ?? '')?.ptyId ?? '');
+  if (id && t && !t.exited) read(id, !ui.reading[id] && !ui.spots[id]);
+}
 /** Zurück ans Ende des Verlaufs oder ins Terminal */
 export const clearSpot = (sessionId: string): void => { if (ui.spots[sessionId]) setUi({ spots: { ...ui.spots, [sessionId]: undefined } }); };
 export function openSession(sessionId: string, o: OpenOpts & { /** Eine frühere Stelle statt des Endes */ spot?: Spot } = {}): void {
@@ -86,14 +103,37 @@ export function openUrl(projectId: string, url: string, title = '', o: OpenOpts 
 }
 /** Im Standardbrowser dieses PCs. „localhost“ meint bei einem Projekt auf einem anderen PC jenen, also durch den Tunnel. */
 export const openOutside = async (projectId: string, url: string): Promise<void> => { const u = await reach(projectId, url); if (u) api.openExternal(u); };
+const twinOf = (a: Asset): Asset | undefined => {
+  const stem = (p: string) => p.replace(/\.[^./\\]*$/, '').toLowerCase(), found = ['3mf', 'stl'].map((e) => state.assets.find((x) => x.projectId === a.projectId && x.path.toLowerCase().endsWith('.' + e) && stem(x.path) === stem(a.path)));
+  return a.path ? found[0] ?? found[1] : undefined;
+};
 export function openAsset(id: string, o: OpenOpts = {}): void {
   const a = state.assets.find((x) => x.id === id);
   if (!a) return;
   if (!rightsOf(id).online) { toast(whyNot(rightsOf(id))); return; }
-  if (a.kind === 'office' || a.kind === 'model' || a.kind === 'other') { api.openAsset(id); return; }
+  // STEP und G-Code zeigt Werkbank nicht selbst: Liegt daneben dasselbe als 3MF oder STL, dann dieses
+  const show = a.kind === 'model' && !canShow(a.name) ? twinOf(a) : undefined;
+  if (show) { openAsset(show.id, o); return; }
+  if (a.kind === 'office' || (a.kind === 'model' && !canShow(a.name)) || a.kind === 'other') { api.openAsset(id); return; }
   if (peerOf(id) && (a.kind === 'html' || a.kind === 'pdf')) { openUrl(a.projectId, `wb://asset/${encodeURIComponent(id)}`, a.name, o); return; }
   if (a.kind === 'html' || a.kind === 'pdf') { openUrl(a.projectId, fileUrl(a.path), a.name, o); return; }
   open('a:' + id, 'asset', a.name, { assetId: id, projectId: a.projectId }, o);
+}
+/** Aus einem Verlauf heraus: daneben, damit der stehen bleibt. Liegt rechts schon ein Bereich, kommt es dorthin; ist zu wenig Platz, wird es ein Tab */
+export function openBeside(id: string, panelId: string): void {
+  const from = dock?.getPanel(panelId)?.group, have = dock?.getPanel('a:' + id);
+  if (!dock || !from || (have && have.group !== from)) { openAsset(id); return; }
+  const box = from.element.getBoundingClientRect();
+  const right = dock.groups.map((g) => ({ g, r: g.element.getBoundingClientRect() })).filter(({ g, r }) => g !== from && r.width > 0 && r.left >= box.right - 8 && r.top < box.bottom && r.bottom > box.top).sort((a, b) => a.r.left - b.r.left || a.r.top - b.r.top)[0];
+  openAsset(id, right ? { at: { group: right.g, position: 'center' } } : box.width < 640 ? {} : { side: true });
+}
+/** Adresse einer Datei des Projekts für den eingebauten Browser */
+export const fileAddress = (projectId: string, path: string): string => (peerOf(projectId) ? `wb://${wbPath(projectId, path)}` : fileUrl(path));
+/** Datei aus dem Ordner des Projekts in einem eigenen Tab. Fremdes HTML und PDF gehört in den abgeschotteten Browser */
+export function openFile(projectId: string, path: string, o: OpenOpts = {}): void {
+  const name = basename(path), view = viewOf(name);
+  if (view === 'html' || view === 'pdf') openUrl(projectId, fileAddress(projectId, path), name, o);
+  else open(`f:${projectId}\n${path}`, 'file', name, { projectId, path }, o);
 }
 export const openMeeting = (id: string, o: OpenOpts = {}): void => { const m = state.meetings.find((x) => x.id === id); open('m:' + id, 'meeting', m?.name ?? t('common.meeting'), { meetingId: id, projectId: m?.projectId }, o); };
 export function openRecorder(projectId: string): void {
@@ -132,12 +172,14 @@ export async function wake(sessionId: string, prompt?: string, el: HTMLElement |
   if (s?.live?.where === 'extern') { showDialog({ kind: 'takeOver', sessionId, prompt }); return false; }
   if (ui.starting[sessionId]) return false;
   // Sofort zeigen, dass die Nachricht angekommen ist; klappt der Start nicht, kommt der Text zurück ins Feld
-  const { [sessionId]: draft, ...drafts } = ui.drafts;
-  setUi({ drafts, pending: { ...ui.pending, [sessionId]: prompt?.trim() ?? '' }, starting: { ...ui.starting, [sessionId]: true } });
-  const r = await api.openSession({ sessionId, prompt: prompt?.trim() || undefined, ...guessSize(el) }).catch((e: Error) => ({ ok: false as const, error: e.message }));
+  // Ohne Nachricht geweckt, bleibt ein Entwurf stehen
+  const { [sessionId]: _, ...drafts } = ui.drafts, text = prompt?.trim() ?? '';
+  setUi({ ...(text ? { drafts } : {}), starting: { ...ui.starting, [sessionId]: true } });
+  const id = text ? add(sessionId, text, { state: 'wartet', woke: true }) : 0;
+  const r = await api.openSession({ sessionId, prompt: text || undefined, ...guessSize(el) }).catch((e: Error) => ({ ok: false as const, error: e.message }));
   setUi({ starting: { ...ui.starting, [sessionId]: false } });
-  if (r.ok) { if (r.pasted) toast(t('remote.errPasted')); return true; }
-  setUi({ drafts: { ...ui.drafts, [sessionId]: [draft, ui.drafts[sessionId]].filter(Boolean).join('\n') }, pending: { ...ui.pending, [sessionId]: '' } });
+  if (r.ok) { if (r.pasted) { mark(id, 'eingefuegt'); toast(t('remote.errPasted')); } return true; }
+  if (id) takeBack([id]);
   toast(r.error, 'error');
   return false;
 }
@@ -158,11 +200,11 @@ export async function assetFor(id: string, sessionId: string): Promise<string> {
   const file = await api.assetFile(id, sessionId);
   return file && quote(file);
 }
-/** Legt einen Hinweis (Asset, Meeting, Kontakt) in das Eingabefeld einer Sitzung, ohne abzuschicken. */
+/** Legt einen Hinweis (Asset, Meeting, Kontakt) in das Eingabefeld einer Sitzung, ohne abzuschicken: im Terminal, oder im Verlauf, wenn der zu sehen ist. */
 export function giveTo(sessionId: string, text: string): void {
   const s = sessionById(sessionId);
   openSession(sessionId);
-  if (s?.ptyId) insertText(s.ptyId, text + ' ');
+  if (s?.ptyId && !ui.reading[sessionId]) insertText(s.ptyId, text + ' ');
   else setUi({ drafts: { ...ui.drafts, [sessionId]: [ui.drafts[sessionId], text].filter(Boolean).join('\n') } });
 }
 

@@ -6,18 +6,23 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { PastedRef } from './model';
 import { pin, sameFile } from '../remote/files';
-import type { FileCheck, HostFile } from '../remote/types';
+import type { FileCheck, FileKind, HostFile } from '../remote/types';
 import { PeerError } from '../remote/wire';
 import { msg } from '../shared/i18n';
 import { kindOf } from '../shared/mining';
+import type { FileEntry, FileList } from '../shared/types';
 import { inside, norm } from '../shared/projects';
 import { system } from './system';
 import type { Umgebung } from './umgebung';
 import { entryOf } from './entry';
 
+const TEXT = 'text/plain; charset=utf-8';
+/** Auch HTML und Code gehen als Text hinaus: Als Seite gezeigt wird Fremdes nur im abgeschotteten Browser, und der bestimmt den Typ selbst */
 const MIME: Record<string, string> = {
-  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif', bmp: 'image/bmp', ico: 'image/x-icon',
-  mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg: 'audio/ogg', pdf: 'application/pdf', md: 'text/plain; charset=utf-8', txt: 'text/plain; charset=utf-8',
+  ...Object.fromEntries('md markdown txt log csv tsv json jsonl json5 xml yaml yml toml ini cfg conf env properties html htm xhtml css scss less js mjs cjs jsx ts mts cts tsx vue svelte py rb rs go java kt cs c h cpp hpp cc swift php lua r sql sh bash zsh ps1 bat cmd gcode tex diff patch gitignore lock'.split(' ').map((e) => [e, TEXT])),
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif', bmp: 'image/bmp', ico: 'image/x-icon', apng: 'image/apng',
+  mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska', mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', ogg: 'audio/ogg', opus: 'audio/ogg', pdf: 'application/pdf',
+  stl: 'model/stl', '3mf': 'model/3mf', glb: 'model/gltf-binary', gltf: 'model/gltf+json', obj: 'model/obj', step: 'model/step', stp: 'model/step',
 };
 const ext = (f: string): string => path.extname(f).slice(1).toLowerCase();
 
@@ -25,6 +30,8 @@ export interface FileSource {
   assetPath(id: string): string | undefined;
   pasted(id: string): PastedRef | undefined;
   meetingDir(id: string): string | undefined;
+  /** Voller Pfad im Ordner des Projekts; '' = gehört nicht dazu */
+  projectFile?(projectId: string, path: string): string;
   thumbDir: string;
   thumb: Umgebung['thumb'];
   thumbs?: Umgebung['thumbs'];
@@ -44,12 +51,13 @@ export function readPasted(r: PastedRef): { data: Buffer; type: string } | null 
 const ask = (check: FileCheck, file: string, at: string): void => check((p) => (norm(p) === norm(file) ? at : system().real(p)));
 
 /** Eine Datei zu ihrer wb-Adresse: für die eigene Oberfläche und, mit check, für gekoppelte Werkbanken */
-export async function openFile(src: FileSource, kind: 'asset' | 'thumb' | 'meeting', id: string, rel = '', check?: FileCheck): Promise<HostFile | undefined> {
+export async function openFile(src: FileSource, kind: FileKind, id: string, rel = '', check?: FileCheck): Promise<HostFile | undefined> {
   if (kind === 'thumb') return thumb(id, src, check);
   if (kind === 'asset') {
     const p = src.pasted(id), i = p && readPasted(p), f = p ? undefined : src.assetPath(id);
     return i ? inMemory(i.data, i.type) : f ? onDisk(f, check) : undefined;
   }
+  if (kind === 'file') { const f = rel && src.projectFile?.(id, rel); return f ? onDisk(f, check) : undefined; }
   const dir = src.meetingDir(id);
   if (!dir) return undefined;
   const f = path.resolve(dir, rel);
@@ -70,9 +78,32 @@ export async function readText(file: string, check?: FileCheck, max?: number): P
   try {
     if (!max) return await f.readFile('utf8');
     const b = Buffer.alloc(max);
-    return b.subarray(0, (await f.read(b, 0, max, 0)).bytesRead).toString('utf8');
+    return decoded(b.subarray(0, (await f.read(b, 0, max, 0)).bytesRead));
   } finally { await f.close(); }
 }
+/** Unter Windows schreibt PowerShell UTF-16, und Excel speichert CSV ohne Unicode: Dann passt kein Umlaut zu UTF-8 */
+function decoded(b: Buffer): string {
+  if (b[0] === 0xff && b[1] === 0xfe) return b.toString('utf16le', 2);
+  if (b[0] === 0xfe && b[1] === 0xff) return Buffer.from(b.subarray(2, b.length - (b.length % 2))).swap16().toString('utf16le');
+  const s = new TextDecoder().decode(b, { stream: true }); // stream: ein am Ende zerteiltes Zeichen fällt weg
+  return s.includes('\ufffd') && !/[^\x00-\x7f\ufffd]/.test(s) ? new TextDecoder('windows-1252').decode(b) : s;
+}
+
+const ENTRIES = 5000, byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+/** Was in einem Ordner liegt, Ordner zuerst. Bei einer Verknüpfung zählt, wohin sie führt; führt sie ins Leere, steht sie als Datei da */
+export async function listDir(dir: string): Promise<FileList> {
+  const found = await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => undefined);
+  if (!found) return { dir: '', entries: [], rest: 0 };
+  const all = await each(found, async (d) => { const link = d.isSymbolicLink(); return { name: d.name, link, folder: link ? await fs.promises.stat(path.join(dir, d.name)).then((s) => s.isDirectory(), () => false) : d.isDirectory() }; });
+  const shown = all.sort((a, b) => Number(b.folder) - Number(a.folder) || byName.compare(a.name, b.name)).slice(0, ENTRIES);
+  const entries = await each(shown, async ({ name, link, folder }): Promise<FileEntry | undefined> => {
+    const f = path.join(dir, name), s = await fs.promises.stat(f).catch(() => fs.promises.lstat(f)).catch(() => undefined);
+    return s && { name, folder, size: folder ? 0 : s.size, at: Math.round(s.mtimeMs), ...(link ? { link } : {}) }; // eben gelöscht
+  });
+  return { dir, entries: entries.filter((x) => !!x), rest: found.length - shown.length };
+}
+/** Höchstens 32 auf einmal: Ein Ordner auf einem Netzlaufwerk soll nicht alles andere aufhalten */
+async function each<T, R>(list: T[], job: (x: T) => Promise<R>): Promise<R[]> { const out: R[] = []; let i = 0; await Promise.all(Array.from({ length: 32 }, async () => { while (i < list.length) { const n = i++; out[n] = await job(list[n]); } })); return out; }
 
 /** Höchstens vier Kopien zugleich: Eine Gegenstelle fragt nach hundert Vorschaubildern auf einmal */
 const lanes = Array.from({ length: 4 }, (): Promise<unknown> => Promise.resolve()), COPY_MAX = 500e6, COPY_MS = 60_000, MAKE_MS = 30_000, swept = new Set<string>();

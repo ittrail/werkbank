@@ -1,28 +1,30 @@
 import { useMemo, useState } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { getLang, t } from '../shared/i18n';
-import type { Asset, RunningApp, Session } from '../shared/types';
+import type { RunningApp, Session } from '../shared/types';
 import { Age, arrowNav, Button, copyText, Empty, IconButton, StatusIcon, Token } from './bits';
 import { Icon } from './icons';
+import { Files } from './FilesPane';
 import { Plans } from './PlanPane';
 import { PeerName } from './RemotePane';
-import { api, removed, showDialog, showMenu, useStore, wb, type Section } from './store';
+import { api, removed, showDialog, showMenu, useStore, type Section } from './store';
 import { openAsset, openMeeting, openOutside, openRecorder, openSession, openShell, openUrl } from './dock-api';
 import { assetMenu, clean, giveMeeting, projectMenu, sessionMenu } from './menus';
 import { KIND_ICON, SECTIONS } from './Sidebar';
+import { AssetThumb, ModelThumb } from './AssetThumb';
 import { dropFiles } from './SessionPane';
-import { bytes, clock, dateTime, dayGroup, gb, host, shellName, statusText } from './format';
+import { bytes, clock, dayGroup, gb, host, shellName, statusText } from './format';
 import { basename } from '../shared/projects';
 import { drag } from './drag';
 import { rightsOf, whyNot } from './rights';
-import { canRecord, mod } from './system';
+import { canRecord, mod, needsX11 } from './system';
 
 export function ProjectPane({ params, api: panel }: IDockviewPanelProps<{ projectId: string; section: Section }>) {
   const { state: s } = useStore();
   const p = s.projects.find((x) => x.id === params.projectId), sec = params.section, r = rightsOf(params.projectId);
   // Von einem anderen PC: Ob es das Projekt dort noch gibt oder es nur nicht mehr freigegeben ist, sagt er nicht
   if (!p) return <div className="pane">{!r.far ? <Empty title={t('project.gone')}>{t('project.goneText')}</Empty> : r.online ? <Empty title={t('project.notShown', { name: r.pc })}>{t('remote.errRefused')}</Empty> : <Empty title={t('project.farAway')}>{t('project.farAwayText', { name: r.pc })}</Empty>}</div>;
-  const n = (k: Section): number => (k === 'agents' ? s.sessions : k === 'contacts' ? s.contacts : s[k]).filter((x: { projectId: string }) => x.projectId === p.id).length;
+  const n = (k: Section): number => k === 'files' ? 0 : (k === 'agents' ? s.sessions : k === 'contacts' ? s.contacts : s[k]).filter((x: { projectId: string }) => x.projectId === p.id).length;
   return (
     <div className="pane page" onDragOver={(e) => { if (r.work && e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (r.work && e.dataTransfer.files.length) { e.preventDefault(); void dropFiles(e, p.id); panel.updateParameters({ projectId: p.id, section: 'assets' }); } }}>
       <header className="page-head">
@@ -37,7 +39,7 @@ export function ProjectPane({ params, api: panel }: IDockviewPanelProps<{ projec
         {SECTIONS.map((x) => <button key={x.id} id={`tab-${x.id}`} role="tab" aria-selected={x.id === sec} tabIndex={x.id === sec ? 0 : -1} onClick={() => panel.updateParameters({ projectId: p.id, section: x.id })}>{x.label}{n(x.id) > 0 && <span className="num">{n(x.id)}</span>}</button>)}
       </div>
       <div className="page-body" role="tabpanel" aria-labelledby={`tab-${sec}`} tabIndex={0}>
-        {!r.online && !n(sec) ? <Empty title={t('project.farAway')}>{t('project.farAwayText', { name: r.pc })}</Empty> : <>
+        {sec === 'files' ? <Files key={p.id} p={p} panel={panel} /> : !r.online && !n(sec) ? <Empty title={t('project.farAway')}>{t('project.farAwayText', { name: r.pc })}</Empty> : <>
           {sec === 'agents' && <Agents projectId={p.id} />}{sec === 'assets' && <Assets projectId={p.id} />}{sec === 'apps' && <Apps projectId={p.id} />}{sec === 'sitebin' && <Sites projectId={p.id} />}
           {sec === 'links' && <Links projectId={p.id} />}{sec === 'contacts' && <Contacts projectId={p.id} />}{sec === 'meetings' && <Meetings projectId={p.id} />}{sec === 'plans' && <Plans projectId={p.id} />}</>}
       </div>
@@ -94,19 +96,13 @@ function Assets({ projectId }: { projectId: string }) {
     <>
       <div className="bar"><div className="seg" role="group" aria-label={t('project.origin')}>{([['alle', 'project.originAll'], ['du', 'project.originYou'], ['claude', 'project.originClaude']] as const).map(([k, l]) => <button key={k} aria-pressed={by === k} onClick={() => setBy(k)}>{far && k === 'du' ? t('project.originThere', { name: pc }) : t(l)}</button>)}</div>
         <input className="filter" type="search" placeholder={t('project.assetsFilter')} aria-label={t('project.assetsFilterLabel')} value={q} onChange={(e) => setQ(e.target.value)} /><span className="grow" />{add}</div>
-      {images.length > 0 && <section><h3>{t('project.images')}</h3><ul className="sheet">{images.slice(0, max).map((a) => <Thumb key={a.id} a={a} />)}</ul>{images.length > max && <Button onClick={() => setMax(max + 120)}>{t('project.moreImages', { n: images.length - max })}</Button>}</section>}
+      {images.length > 0 && <section><h3>{t('project.images')}</h3><ul className="sheet">{images.slice(0, max).map((a) => <AssetThumb key={a.id} a={a} />)}</ul>{images.length > max && <Button onClick={() => setMax(max + 120)}>{t('project.moreImages', { n: images.length - max })}</Button>}</section>}
       {docs.length > 0 && <section><h3>{t('project.documents')}</h3><table className="table"><thead><tr><th>{t('project.name')}</th><th>{t('project.from')}</th><th className="r">{t('project.size')}</th><th>{t('project.when')}</th><th><span className="sr">{t('project.actions')}</span></th></tr></thead><tbody>
-        {docs.slice(0, 300).map((a) => <tr key={a.id} onContextMenu={(e) => showMenu(e, assetMenu(a))}><td><button className="cell-link" onClick={() => openAsset(a.id)} title={a.path}><Icon n={KIND_ICON[a.kind] ?? 'doc'} /><span>{a.name}</span></button></td><td>{a.by !== 'du' ? 'Claude' : far ? pc : t('project.fromYou')}</td><td className="r">{bytes(a.size)}</td><td><Age at={a.at} /></td><td><IconButton n="dots" label={t('common.moreAbout', { name: a.name })} onClick={(e) => showMenu(e, assetMenu(a))} /></td></tr>)}
+        {docs.slice(0, 300).map((a) => <tr key={a.id} onContextMenu={(e) => showMenu(e, assetMenu(a))}><td><button className="cell-link" onClick={() => openAsset(a.id)} title={a.path}>{a.kind === 'model' ? <ModelThumb a={a} /> : <Icon n={KIND_ICON[a.kind] ?? 'doc'} />}<span>{a.name}</span></button></td><td>{a.by !== 'du' ? 'Claude' : far ? pc : t('project.fromYou')}</td><td className="r">{bytes(a.size)}</td><td><Age at={a.at} /></td><td><IconButton n="dots" label={t('common.moreAbout', { name: a.name })} onClick={(e) => showMenu(e, assetMenu(a))} /></td></tr>)}
       </tbody></table></section>}
       {!list.length && <p className="note">{t('project.assetsNoMatch')}</p>}
     </>
   );
-}
-function Thumb({ a }: { a: Asset }) {
-  const [bad, setBad] = useState(false);
-  return <li onContextMenu={(e) => showMenu(e, assetMenu(a))}><button {...drag({ kind: 'asset', id: a.id })} onClick={() => openAsset(a.id)} title={`${a.name}\n${a.path || t('project.fromChat')}\n${dateTime(a.at)}`}>
-    {bad ? <span className="no-thumb"><Icon n={KIND_ICON[a.kind] ?? 'doc'} size={26} /></span> : <img loading="lazy" src={wb(`thumb/${encodeURIComponent(a.id)}`)} alt="" onError={() => setBad(true)} />}
-    <span className="cap"><span>{a.name}</span></span></button></li>;
 }
 
 function Apps({ projectId }: { projectId: string }) {
@@ -191,7 +187,7 @@ function Meetings({ projectId }: { projectId: string }) {
   if (!list.length) return <Empty title={t('project.meetingsEmpty')} action={add && <div className="actions">{add}</div>}>{r.may && (canRecord() ? t('project.meetingsEmptyText') : r.far ? t('project.meetingsEmptyFar', { name: r.pc }) : t('project.meetingsEmptyLink'))}</Empty>;
   return (
     <>
-      {add && <div className="bar"><span className="grow" />{add}</div>}
+      {add && <div className="bar">{needsX11() && <span className="soft">{t('project.meetingsWayland')}</span>}<span className="grow" />{add}</div>}
       <ul className="plain">{list.map((m) => <li key={m.id}><Icon n={m.audio.length ? 'sound' : m.videos.length ? 'video' : 'camera'} /><button className="big-link" {...drag({ kind: 'meeting', id: m.id })} onClick={() => openMeeting(m.id)}>{m.name}</button>
         <span className="soft">{[m.durationS && clock(m.durationS), m.videos.length && t('project.videos', { n: m.videos.length }), m.shots.length && t('project.screenshots', { n: m.shots.length }), !m.audio.length && t('project.noSound'), m.transcript && t('project.withTranscript')].filter(Boolean).join(', ')}</span>
         <span className="grow" /><Age at={m.at} />{r.work && <Button icon="give" onClick={() => void giveMeeting(m.id, m.name, projectId)}>{t('project.giveAgent')}</Button>}</li>)}</ul>

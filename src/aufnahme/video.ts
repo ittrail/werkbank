@@ -4,7 +4,8 @@ import path from 'node:path';
 import { Mp4File } from './mp4';
 
 /** Grenzen: kleinste Seite, größtes Bild in Blöcken zu 16 x 16 (4096 x 2304), längste Seite */
-const MIN_SIDE = 48, MAX_BLOCKS = 36_864, MAX_SIDE = 8192;
+export const MIN_SIDE = 48;
+const MAX_BLOCKS = 36_864, MAX_SIDE = 8192;
 /** Güte auf der Grafikkarte: feste Güte statt fester Bitrate, sonst wird Text auf großen Schirmen unleserlich */
 const QUANTIZER = 24;
 /** So viele Bilder darf der Encoder hinterherhinken, danach wartet die Aufnahme: höchstens 200 MB. Eine Sekunde braucht es, denn so lange steht er, während auf der Karte ein weiterer anläuft */
@@ -72,13 +73,17 @@ export class VideoFile {
     } catch (e) { this.error = e as Error; }
   }
 
-  /** bgra: w * h * 4 Bytes, oberste Zeile zuerst. ms zählt ab dem ersten Bild und wächst */
-  async write(bgra: Uint8Array, ms: number): Promise<void> {
+  /** picture: w * h * 4 Bytes (BGRA), oberste Zeile zuerst, oder ein Bild aus einem Strom, das hier geschlossen wird. ms zählt ab dem ersten Bild und wächst */
+  async write(picture: Uint8Array | VideoFrame, ms: number): Promise<void> {
     while (this.behind >= maxBehind(...this.size) && !this.error) await new Promise((r) => setTimeout(r, 2));
-    if (this.error) throw this.error;
+    if (this.error) { if (picture instanceof VideoFrame) picture.close(); throw this.error; }
     const [W, H] = this.size;
+    if (picture instanceof VideoFrame) { const f = new VideoFrame(picture, { timestamp: ms * 1000 }); picture.close(); this.encode(f, ms); return; } // ist es größer als das Video, verkleinert der Encoder
+    let bgra = picture;
     if (W !== this.w || H !== this.h) { const p = this.pad ??= new Uint8Array(W * H * 4); for (let y = 0; y < this.h; y++) p.set(bgra.subarray(y * this.w * 4, (y + 1) * this.w * 4), y * W * 4); bgra = p; }
-    const f = new VideoFrame(bgra, { format: 'BGRX', codedWidth: W, codedHeight: H, timestamp: ms * 1000, colorSpace: { primaries: 'bt709', transfer: 'iec61966-2-1', matrix: 'rgb', fullRange: true } });
+    this.encode(new VideoFrame(bgra, { format: 'BGRX', codedWidth: W, codedHeight: H, timestamp: ms * 1000, colorSpace: { primaries: 'bt709', transfer: 'iec61966-2-1', matrix: 'rgb', fullRange: true } }), ms);
+  }
+  private encode(f: VideoFrame, ms: number): void {
     const keyFrame = ms - this.lastKey >= KEY_MS;
     if (keyFrame) this.lastKey = ms;
     try { this.encoder.encode(f, { keyFrame, ...(this.hard ? { avc: { quantizer: QUANTIZER } } : {}) }); } catch (e) { throw this.error ??= new VideoError((e as Error).message, 'encoder'); } finally { f.close(); }
@@ -99,6 +104,8 @@ export class VideoFile {
 
 /** Woher die Bilder kommen: unter Windows vom Bildschirm (win32.ts), im Test erfunden. grab() liefert w * h Bildpunkte in BGRA, gültig bis zum nächsten Aufruf */
 export interface Source { grab(): Uint8Array; close(): void }
+/** Oder sie kommen von selbst, jedes mit seiner Zeit (strom.ts). undefined = nach halt kommt keines mehr */
+export interface Stream { next(halt: Halt): Promise<[picture: VideoFrame, t: number] | undefined>; close(): void }
 export interface VideoJob { /** video_01 */ id: string; /** Ordner der Sitzung */ dir: string; w: number; h: number; fps: number; software?: boolean; /** Beginn der Sitzung auf der Uhr now() */ t0: number }
 export type VideoSaid = { ev: 'started'; startS: number } | { ev: 'ended'; stopS: number; frames: number; error?: string; why?: 'encoder' | 'missing' | 'other' };
 
@@ -114,19 +121,24 @@ export class Halt {
 }
 
 /** Nimmt auf, bis halt kommt, und schreibt videos/<id>.mp4 und daneben je Bild eine Zeile in <id>.frames.csv. Wirft nie: Ein Fehler steht in „ended“ */
-export async function record(job: VideoJob, open: () => Source, halt: Halt, say: (m: VideoSaid) => void): Promise<void> {
+export async function record(job: VideoJob, open: () => Source | Stream, halt: Halt, say: (m: VideoSaid) => void): Promise<void> {
   const file = path.join(job.dir, 'videos', `${job.id}.mp4`), every = 1000 / job.fps;
-  let source: Source | undefined, video: VideoFile | undefined, csv = -1, rows = 'frame,video_s,session_s\n', n = 0, start = 0, last = -1, wrong: Error | undefined;
+  let source: Source | Stream | undefined, video: VideoFile | undefined, csv = -1, rows = 'frame,video_s,session_s\n', n = 0, start = 0, last = -1, wrong: Error | undefined;
   const keep = (): void => { fs.writeSync(csv, rows); rows = ''; };
   try {
     video = await VideoFile.open(file, job.w, job.h, job.fps, job.software);
     source = open();
     csv = fs.openSync(path.join(job.dir, 'videos', `${job.id}.frames.csv`), 'w');
-    for (let next = now(), kept = next; !halt.on;) {
-      const left = next - now();
-      await halt.wait(Math.max(0, left)); // auch ohne Rest: Encoder und Stopp melden sich nur dazwischen
-      if (halt.on) break;
-      const picture = source.grab(), t = now(); // danach: Der Griff wartet auf den Bildschirm und zeigt, was am Ende dieser Zeit zu sehen war
+    let next = now(), kept = next;
+    const take = async (from: Source | Stream): Promise<[Uint8Array | VideoFrame, number] | undefined> => {
+      if ('next' in from) return from.next(halt);
+      await halt.wait(Math.max(0, next - now())); // auch ohne Rest: Encoder und Stopp melden sich nur dazwischen
+      if (halt.on) return undefined;
+      const picture = from.grab();
+      return [picture, now()]; // danach: Der Griff wartet auf den Bildschirm und zeigt, was am Ende dieser Zeit zu sehen war
+    };
+    for (let x; (x = await take(source));) {
+      const [picture, t] = x;
       const ms = n ? Math.max(Math.round(t - start), last + 1) : 0;
       if (!n) start = t;
       await video.write(picture, ms);

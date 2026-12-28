@@ -107,6 +107,7 @@
   "keyReopenTab": "reopen the last closed tab",
   "keySplitTab": "put the current tab alongside",
   "keySidebar": "show or hide the project list",
+  "keyView": "switch between a session’s terminal and its history",
   "keysWork": "Work",
   "keyNewAgent": "new agent in the current project",
   "keyFind": "search the terminal, the history or the page",

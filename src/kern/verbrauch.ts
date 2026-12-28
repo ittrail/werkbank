@@ -44,11 +44,13 @@ export function summarize(counts: Readonly<Record<string, Count>>, edges: readon
 export class Counting {
   readonly counts: Record<string, Count> = {};
   ready = 0;
+  /** Dateien, die Subagents geschrieben haben, für die Funde: Sitzung → Datei → wann zuletzt */
+  onWritten?: (files: Record<string, Record<string, number>>) => void;
   private thread?: Worker;
 
   start(file: string, root: string, dir: string): void {
     this.thread = new Worker(file, { workerData: { counterRoot: root, dir } });
-    this.thread.on('message', (m: FromCounter) => { if (m.type === 'counts') Object.assign(this.counts, m.counts); else if (m.type === 'progress') this.ready = m.done; });
+    this.thread.on('message', (m: FromCounter) => { if (m.type === 'counts') Object.assign(this.counts, m.counts); else if (m.type === 'written') this.onWritten?.(m.files); else if (m.type === 'progress') this.ready = m.done; });
     this.thread.on('error', (e) => { console.error('Verbrauch-Thread:', e); this.thread = undefined; });
   }
   /** Lässt ihn seinen Stand schreiben. Dauert das zu lange, liest er beim nächsten Mal eben ein Stück noch einmal */

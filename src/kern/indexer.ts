@@ -2,16 +2,18 @@
  * Hintergrund-Thread: liest die Verläufe unter ~/.claude/projects (nur lesend) und liefert
  *  - Kopfdaten je Sitzung (Ordner, Name, letzte Aktivität): schnell, aus Anfang und Ende der Datei
  *  - Funde je Sitzung (Dateien, Links, Sitebin-Seiten, eingefügte Bilder): blockweise, nur der neue Teil
+ *  - Dateien, die eine Antwort nur beim Namen nennt: gesucht in den Ordnern des Projekts, siehe nachsehen.ts
  * Einzelne Verläufe sind mehrere GB groß, deshalb wird nie eine ganze Datei geladen.
  */
 import { parentPort, workerData } from 'node:worker_threads';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { filePath, findPaths, findUrls, isAssetFile, isInternalFile, isLocalUrl, isNoiseUrl, isSitebinUrl } from '../shared/mining';
+import { filePath, findNames, findPaths, findUrls, isAssetFile, isInternalFile, isLocalUrl, isNoiseUrl, isSitebinUrl } from '../shared/mining';
 import { isTempDir } from '../shared/projects';
 import { entryOf, type Entry } from './entry';
 import { stopOf, type Stop } from './limitstopp';
+import { Finder } from './nachsehen';
 
 export interface Meta {
   id: string; file: string; size: number; mtime: number; cwd: string; entry: string;
@@ -30,26 +32,35 @@ export type FromIndexer =
   | { type: 'metas'; metas: Meta[] }
   | { type: 'finds'; id: string; finds: Finds }
   | { type: 'secret'; editId: string; password: string; at: number }
-  | { type: 'progress'; done: number };
+  | { type: 'progress'; done: number }
+  /** In welchen Ordnern liegen Dateien, die zum Projekt dieser Sitzung zählen? Der Kern antwortet mit ToIndexer */
+  | { type: 'where'; id: string };
+export type ToIndexer = 'run' | { type: 'dirs'; id: string; dirs: string[] };
 
-const { root, cacheFile } = workerData as { root: string; cacheFile: string };
+const { root, cacheFile, step } = workerData as { root: string; cacheFile: string; /** Nur für Prüfungen: kürzer warten */ step?: number };
 const post = (m: FromIndexer) => parentPort!.postMessage(m);
-const VERSION = 5;
+const VERSION = 6;
 
-interface Cache { version: number; metas: Record<string, Meta>; skip: Record<string, 1>; finds: Record<string, Finds> }
-let cache: Cache = { version: VERSION, metas: {}, skip: {}, finds: {} };
-/** Funde einer älteren Fassung: gelten, bis der Verlauf neu gelesen ist, damit Dateien und Links nach einer Aktualisierung nicht minutenlang fehlen */
-let stale: Cache['finds'] = {};
+/** Genannt, aber noch nicht gefunden: voller Pfad oder Textstück aus findNames → wann zuletzt genannt, wann wieder nachzusehen ist */
+type Open = Record<string, { at: number; next: number }>;
+interface Cache {
+  version: number; metas: Record<string, Meta>; skip: Record<string, 1>; finds: Record<string, Finds>; open: Record<string, Open>;
+  /** Funde einer älteren Fassung: gelten, bis der Verlauf neu gelesen ist, damit Dateien und Links nach einer Aktualisierung nicht minutenlang fehlen, auch wenn dazwischen jemand neu startet */
+  stale: Cache['finds'];
+}
+let cache: Cache = { version: VERSION, metas: {}, skip: {}, finds: {}, open: {}, stale: {} };
 try {
   const c = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
   if (c.version === VERSION) cache = c;
-  else if (c.version === 4) { stale = c.finds; cache = { ...c, version: VERSION, finds: {} }; } // Neu in 5: was der Mensch mitten in der Arbeit schickt
+  // Neu in 5: was der Mensch mitten in der Arbeit schickt. Neu in 6: Dateien, die nur beim Namen genannt sind
+  else if (c.version === 4 || c.version === 5) cache = { ...c, version: VERSION, finds: {}, open: {}, stale: c.finds };
 } catch { /* erster Start */ }
 
 let saveTimer: NodeJS.Timeout | undefined;
 function save(): void {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
+  // Nicht bei jedem Aufruf von vorn warten: Beim ersten Lauf kommen sie minutenlang dichter als alle drei Sekunden, und wer dann beendet, finge wieder von vorn an
+  saveTimer ??= setTimeout(() => {
+    saveTimer = undefined;
     // Ohne Zwischenspeicher dauert nur der nächste Start länger. Ein Fehler hier darf nicht den ganzen Thread beenden, etwa bei voller Platte
     try {
       fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
@@ -126,7 +137,7 @@ async function scanMetas(): Promise<void> {
   }
   flush();
   const seen = new Set(files.map((f) => f.id));
-  for (const id of Object.keys(cache.metas)) if (!seen.has(id)) { delete cache.metas[id]; delete cache.finds[id]; }
+  for (const id of Object.keys(cache.metas)) if (!seen.has(id)) for (const x of [cache.metas, cache.finds, cache.open, cache.stale]) delete x[id];
   save();
 }
 
@@ -134,12 +145,11 @@ async function scanMetas(): Promise<void> {
 
 const START = Buffer.from('{"parentUuid"');
 const HTTP = Buffer.from('http'), IMG = Buffer.from('"type":"image"'), SITEBIN = Buffer.from('itebin');
-/** Woran eine Zeile zu erkennen ist, die einen Pfad nennen kann: unter Windows am Laufwerk. Ein Pfad mit / sieht aus wie vieles andere, dort zählen Antworten und Dateiwerkzeuge */
-const DRIVES = [Buffer.from(':\\\\'), Buffer.from(':/')], TALK = [Buffer.from('"type":"text"'), Buffer.from('"file_path"')];
-const HOME = os.homedir(), MENTIONS = HOME.startsWith('/') ? TALK : DRIVES;
+/** Woran eine Zeile zu erkennen ist, die eine Datei nennen kann: Antworten und Dateiwerkzeuge */
+const MENTIONS = [Buffer.from('"type":"text"'), Buffer.from('"file_path"')], HOME = os.homedir();
 const pending = new Map<string, { name: string; input: any }>();
 
-function mineLine(line: Buffer, off: number, f: Finds): void {
+function mineLine(line: Buffer, off: number, f: Finds, open: Open): void {
   if (line.length > 40_000_000 || line.compare(START, 0, START.length, 0, START.length) !== 0) return;
   const hasImage = line.includes(IMG);
   if (!hasImage && !line.includes(HTTP) && !line.includes(SITEBIN) && !MENTIONS.some((x) => line.includes(x))) return;
@@ -155,7 +165,10 @@ function mineLine(line: Buffer, off: number, f: Finds): void {
       const old = f.urls[u.url];
       f.urls[u.url] = { at: Math.max(at, old?.at ?? 0), title: u.title || old?.title || '', by: old?.by ?? by };
     }
-    if (by === 'claude') for (const p of findPaths(t, HOME)) if (!isInternalFile(p)) f.files[p] = { at, wrote: f.files[p]?.wrote ?? false };
+    if (by === 'du') return;
+    const named = (name: string): void => { open[name] = { at: Math.max(at, open[name]?.at ?? 0), next: 0 }; };
+    for (const p of findPaths(t, HOME)) if (!isInternalFile(p)) { f.files[p] = { at, wrote: f.files[p]?.wrote ?? false }; named(p); }
+    for (const n of findNames(t, HOME)) named(n);
   };
   if (j.type === 'assistant' && Array.isArray(content)) {
     for (const b of content) {
@@ -214,6 +227,7 @@ async function mine(m: Meta): Promise<void> {
   const f: Finds = cache.finds[m.id] ?? { offset: 0, files: {}, urls: {}, sites: {}, images: [] };
   if (f.offset > m.size) { f.offset = 0; f.images = []; }
   if (f.offset === m.size) return;
+  const open = cache.open[m.id] ??= {};
   const fd = fs.openSync(m.file, 'r');
   const CHUNK = 8 * 1024 * 1024;
   let pos = f.offset, rest: Buffer | null = null, skipping = false;
@@ -232,7 +246,7 @@ async function mine(m: Meta): Promise<void> {
       for (;;) {
         const e = buf.indexOf(10, i);
         if (e < 0) break;
-        if (e - i > START.length) mineLine(buf.subarray(i, e), base + i, f);
+        if (e - i > START.length) mineLine(buf.subarray(i, e), base + i, f, open);
         i = e + 1;
       }
       pos += chunk.length;
@@ -244,36 +258,84 @@ async function mine(m: Meta): Promise<void> {
       await pause(1);
     }
   } finally { fs.closeSync(fd); }
-  cache.finds[m.id] = f;
+  cache.finds[m.id] = f; delete cache.stale[m.id];
+  if (!Object.keys(open).length) delete cache.open[m.id];
   post({ type: 'finds', id: m.id, finds: f });
+}
+
+/* ---------------------------------------------------------------- Nur beim Namen genannt */
+
+/** So lange nach der Antwort darf eine Datei noch fertig werden. Wer länger braucht, wird wieder genannt */
+const GRACE = 6 * 3_600_000, STEP = step ?? 20_000;
+const finder = new Finder(HOME, step), asked = new Map<string, (dirs: string[]) => void>();
+/** Welche Ordner zum Projekt gehören, weiß nur der Kern: Der Mensch kann welche dazunehmen und Sitzungen verschieben. [] = keine Antwort */
+const dirsOf = (id: string): Promise<string[]> => new Promise((ok) => {
+  const late = setTimeout(() => asked.get(id)?.([]), 30_000);
+  asked.set(id, (dirs) => { clearTimeout(late); asked.delete(id); ok(dirs); });
+  post({ type: 'where', id });
+});
+
+async function seek(m: Meta): Promise<void> {
+  const open = cache.open[m.id], f = cache.finds[m.id], due = Object.entries(open ?? {}).filter(([, x]) => x.next <= Date.now());
+  if (!f) delete cache.open[m.id]; // nicht zu Ende gelesen: Beim nächsten Mal stehen die Namen wieder da
+  if (!due.length || !f) return;
+  const dirs = await dirsOf(m.id);
+  let news = false;
+  for (const [name, x] of due) {
+    const files = await finder.find(name, { from: m.firstTs, to: Math.max(m.lastTs, x.at) + GRACE }, m.cwd, dirs), age = Date.now() - x.at;
+    for (const p of files) {
+      const key = [p, p.normalize('NFC'), p.normalize('NFD')].find((k) => f.files[k]) ?? p, old = f.files[key];
+      if (!old || old.at < x.at) { f.files[key] = { at: x.at, wrote: old?.wrote ?? false }; news = true; }
+    }
+    if (files.length || dirs.length && age > GRACE) delete open[name];
+    // Immer seltener und am Ende noch einmal; auf ganze Schritte gerundet, damit viele Namen einen Durchgang teilen
+    else x.next = Math.ceil((Date.now() + Math.max(STEP, Math.min(age, GRACE - age))) / STEP) * STEP;
+  }
+  if (!Object.keys(open).length) delete cache.open[m.id];
+  if (news) post({ type: 'finds', id: m.id, finds: f });
+  save();
+}
+
+let soon: NodeJS.Timeout | undefined;
+async function seekAll(): Promise<void> {
+  for (const id of Object.keys(cache.open)) { const m = cache.metas[id]; if (m) await seek(m); else delete cache.open[id]; }
+  finder.tidy();
+  let next = Infinity;
+  for (const o of Object.values(cache.open)) for (const x of Object.values(o)) next = Math.min(next, x.next);
+  clearTimeout(soon);
+  if (next < Infinity) soon = setTimeout(() => void run(false), Math.max(1000, next - Date.now()));
 }
 
 /** Alles nachziehen: erst Kopfdaten (Baum ist sofort da), dann Funde, neueste Sitzungen zuerst. */
 let running = false, again = false;
-async function run(): Promise<void> {
-  if (running) { again = true; return; }
+/** read = false: nur nach Namen sehen, die noch offen sind. Das tut ein laufender Durchgang am Ende ohnehin */
+async function run(read = true): Promise<void> {
+  if (running) { again ||= read; return; }
   running = true;
   try {
-    do {
-      again = false;
+    let done = 0, big = false;
+    while (read || again) {
+      read = again = false;
       await scanMetas();
       const list = Object.values(cache.metas).filter((m) => (cache.finds[m.id]?.offset ?? 0) !== m.size).sort((a, b) => b.lastTs - a.lastTs);
-      const total = list.reduce((n, m) => n + m.size - (cache.finds[m.id]?.offset ?? 0), 0) || 1;
-      let done = 0;
-      const big = total > 50_000_000;
-      if (big) post({ type: 'progress', done: 0 });
+      const total = done + list.reduce((n, m) => n + m.size - (cache.finds[m.id]?.offset ?? 0), 0) || 1, since = Date.now(); let left = list.length;
+      if (!big && total - done > 50_000_000) { big = true; post({ type: 'progress', done: 0 }); }
       for (const m of list) {
         const todo = m.size - (cache.finds[m.id]?.offset ?? 0);
-        try { await mine(m); } catch { /* Datei gesperrt oder weg: nächster Lauf */ }
-        done += todo;
+        try { await mine(m); await seek(m); } catch { /* Datei gesperrt oder weg: nächster Lauf */ }
+        done += todo; left--;
         if (big) post({ type: 'progress', done: done / total });
         save();
+        // Der erste Durchgang dauert Minuten. Was inzwischen geschrieben wurde, geht vor: Dort sieht gerade jemand zu
+        if (again && Date.now() - since > 3000) break;
       }
-      post({ type: 'progress', done: 1 });
-    } while (again);
+      if (!left) { post({ type: 'progress', done: 1 }); done = 0; big = false; }
+    }
+    await seekAll();
   } finally { running = false; }
+  if (again) void run();
 }
 
-for (const [id, finds] of Object.entries({ ...stale, ...cache.finds })) post({ type: 'finds', id, finds });
-parentPort!.on('message', (m) => { if (m === 'run') void run(); });
+for (const [id, finds] of Object.entries({ ...cache.stale, ...cache.finds })) post({ type: 'finds', id, finds });
+parentPort!.on('message', (m: ToIndexer) => { if (m === 'run') void run(); else asked.get(m.id)?.(m.dirs); });
 void run();

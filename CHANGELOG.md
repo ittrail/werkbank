@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.4.0
+
+**The conversation without the terminal**
+
+- A running session can show its history instead of the terminal. Switch at the top of the session or with `Ctrl+Shift+L` (`⌘L` on the
+  Mac); Werkbank remembers it for each session. The terminal stays what you see first.
+- You can write to Claude from there. If Claude is working, your message waits and says so. If Claude asks something, Werkbank takes you to
+  the terminal to answer, and your draft stays.
+- Subagents appear in the history as a closed line with name, model, duration and state. Opened, they show their own history.
+- Files that belong to an answer appear below it: pictures, 3D models, sound and video directly, everything else as a card.
+
+**Project folder**
+
+- The new section "Files" shows the folder of a project, only for viewing: pictures, PDF, HTML, Markdown, tables, sound, video, 3D models,
+  and text and code with line numbers. If an open file changes, the view follows.
+- On a connected computer this needs the permission "Work", because the folder can also hold files with credentials. It also needs 1.4 there.
+
+**Assets**
+
+- 3D models open in Werkbank: STL, 3MF, GLB and OBJ, with dimensions and a preview picture. For STEP, Werkbank offers a file with the same
+  name in one of these formats if there is one next to it.
+- Werkbank now also finds files that Claude mentions only by name, for example the results of a script, and files that subagents have
+  written. After the update it reads your histories once more in the background.
+
+**Recorder (Linux)**
+
+- The new recorder now also records on Linux with X11: screen areas, screenshots and your microphone, but not the sound of the other side
+  yet. It does not record under Wayland or on the Mac yet.
+
+**Fixed**
+
+- On Windows, Werkbank forgot which project a web app belongs to once the session that had started it was closed. A connected phone then
+  said that the web app is no longer running. Werkbank now also goes by the folder in which the web app was started.
+- When a terminal opened while Werkbank was busy, its first lines could appear twice.
+
 ## 1.3.0
 
 **Before you update**

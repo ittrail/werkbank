@@ -1080,7 +1080,7 @@ test('Andere Protokollnummer: kein Stand, klarer Status', async () => {
   const h = http2.connect('https://werkbank', { createConnection: () => cs2.socket });
   h.on('error', () => {});
   const get = (path: string, extra = {}): Promise<[number, any]> => new Promise((ok, no) => { const r = h.request({ ':path': path, ...extra }); let st = 0, b = ''; r.on('response', (x) => { st = x[':status']!; }).on('data', (d) => { b += d; }).on('end', () => ok([st, JSON.parse(b)])).on('error', no); });
-  assert.deepEqual(await get('/hallo', { 'x-protokoll': '0' }), [200, { protocol: 1, version: '1.1.0', name: 'Host', system: process.platform, granted: { projects: 'alle', level: 'arbeiten', limits: true }, can: ['submit', 'verbrauch', 'antworten', 'plan'] }]);
+  assert.deepEqual(await get('/hallo', { 'x-protokoll': '0' }), [200, { protocol: 1, version: '1.1.0', name: 'Host', system: process.platform, granted: { projects: 'alle', level: 'arbeiten', limits: true }, can: ['submit', 'verbrauch', 'antworten', 'plan', 'agenten', 'dateien'] }]);
   assert.equal((await get('/stand'))[0], 404);
   assert.equal((await get('/gibtsnicht/../x'))[0], 404);
   assert.equal((await get('/%'))[0], 500);

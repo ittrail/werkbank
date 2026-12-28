@@ -160,7 +160,7 @@ test('Mischen: Nur ansehen nimmt den Sitzungen ihr „braucht mich“, sonst feh
 
 function make(s: Shape, ids: (of: Kind) => string): unknown {
   switch (s.t) {
-    case 'id': return ids(s.of); case 'text': return s.re ? '07:30' : 'text'; case 'num': return Math.min(s.max, Math.max(s.min, 2)); case 'flag': return true; case 'one': return s.of[0]; case 'list': return Array.from({ length: s.full ? s.max : 1 }, () => make(s.of, ids)); case 'url': return 'https://a.at/'; case 'file': case 'rel': return 'a.txt'; case 'msg': return 'x';
+    case 'id': return ids(s.of); case 'text': return !s.re ? 'text' : s.re.test('07:30') ? '07:30' : 'a1'; case 'num': return Math.min(s.max, Math.max(s.min, 2)); case 'flag': return true; case 'one': return s.of[0]; case 'list': return Array.from({ length: s.full ? s.max : 1 }, () => make(s.of, ids)); case 'url': return 'https://a.at/'; case 'file': case 'rel': return 'a.txt'; case 'msg': return 'x';
     case 'obj': return Object.fromEntries(Object.entries(s.of).map(([k, x]) => [k, make(x, ids)])); case 'result': return { ok: true, ...Object.fromEntries(Object.entries(s.of).map(([k, x]) => [k, make(x, ids)])) };
   }
 }

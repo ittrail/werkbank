@@ -46,11 +46,11 @@ function refused(f: () => unknown, why?: Reason | Reason[], note = ''): void {
 
 test('Die Tabelle nennt für jeden Aufruf genau ein Recht, von Hand gegengelesen', () => {
   const by = (right?: string): string[] => Object.keys(ROUTES).filter((m) => route(m).right === right && route(m).kind !== 'ereignis').sort();
-  assert.deepEqual(by('lesen'), ['assetText', 'history', 'meetingText', 'replay', 'search', 'searchAnswers', 'terms', 'usage', 'viewing']);
-  assert.deepEqual(by('arbeiten'), ['assetFile', 'closeTerm', 'createProject', 'cwds', 'endExternal', 'folders', 'hideAsset', 'hideSession', 'meetingProtocol', 'moveSession', 'newSession', 'openSession', 'openShell', 'park', 'pinLink', 'removeContact', 'removeLink', 'removeMeeting', 'removePlan', 'removeSite',
+  assert.deepEqual(by('lesen'), ['agentHistory', 'assetText', 'history', 'meetingText', 'replay', 'search', 'searchAnswers', 'terms', 'usage', 'viewing']);
+  assert.deepEqual(by('arbeiten'), ['assetFile', 'closeTerm', 'createProject', 'cwds', 'endExternal', 'fileText', 'folders', 'hideAsset', 'hideSession', 'listFiles', 'meetingProtocol', 'moveSession', 'newSession', 'openSession', 'openShell', 'park', 'pinLink', 'removeContact', 'removeLink', 'removeMeeting', 'removePlan', 'removeSite',
     'renameMeeting', 'resize', 'saveContact', 'saveLink', 'savePlan', 'saveSite', 'seen', 'setGoOn', 'setKeep', 'setPlan', 'sitePassword', 'submit', 'undo', 'updateProject', 'write']);
-  assert.deepEqual(by(undefined), ['addAssets', 'badge', 'clipboardText', 'copy', 'copySitePassword', 'dismissLost', 'dismissTrouble', 'firstLook', 'linkMeeting', 'loadLayout', 'localUrl', 'openAsset', 'openExternal', 'pasteImage', 'pathOf', 'pickAssets', 'pickFolder', 'recorderClose', 'recorderCmd', 'recorderEditShot', 'recorderOpen', 'recorderRemoveRegion', 'recorderStart',
-    'remoteCancelPairing', 'remoteConfirm', 'remoteEnable', 'remoteInvite', 'remoteJoin', 'remoteRemove', 'remoteSetup', 'remoteUpdate', 'revealAsset', 'revealMeeting', 'revealPath', 'saveLayout', 'saveSettings', 'setTheme', 'state', 'system', 'unlockSite', 'windowsBuild']);
+  assert.deepEqual(by(undefined), ['addAssets', 'badge', 'clipboardText', 'copy', 'copySitePassword', 'dismissLost', 'dismissTrouble', 'firstLook', 'linkMeeting', 'loadLayout', 'localUrl', 'openAsset', 'openExternal', 'openFile', 'pasteImage', 'pathOf', 'pickAssets', 'pickFolder', 'recorderClose', 'recorderCmd', 'recorderEditShot', 'recorderOpen', 'recorderRemoveRegion', 'recorderStart', 'recording',
+    'remoteCancelPairing', 'remoteConfirm', 'remoteEnable', 'remoteInvite', 'remoteJoin', 'remoteRemove', 'remoteSetup', 'remoteUpdate', 'revealAsset', 'revealMeeting', 'revealPath', 'saveLayout', 'saveSettings', 'setTheme', 'showTerm', 'state', 'system', 'unlockSite', 'windowsBuild']);
 });
 
 type Name = 'frei' | 'fremd' | 'darin' | 'versteckt';
@@ -76,7 +76,7 @@ test('Jeder Aufruf mal Recht mal Projekt innen, daneben, darunter und ausgeblend
     const make = (s: Shape, of: (k: Kind) => string): unknown => {
       switch (s.t) {
         case 'id': return of(s.of);
-        case 'num': return Math.max(s.min, 2); case 'flag': return true; case 'one': return s.of[0]; case 'url': return 'https://a.at/'; case 'text': return s.re ? '07:30' : 'x'; case 'list': return [make(s.of, of)];
+        case 'num': return Math.max(s.min, 2); case 'flag': return true; case 'one': return s.of[0]; case 'url': return 'https://a.at/'; case 'text': return !s.re ? 'x' : s.re.test('07:30') ? '07:30' : 'a1'; case 'list': return [make(s.of, of)];
         case 'obj': case 'result': return Object.fromEntries(Object.entries(s.of).map(([k, x]) => [k, make(x, of)]));
         default: return 'x';
       }
@@ -88,7 +88,7 @@ test('Jeder Aufruf mal Recht mal Projekt innen, daneben, darunter und ausgeblend
       for (const only of [-1, ...kinds.keys()]) {
         let i = 0;
         const args = (r.args ?? []).map((s) => make(s, (k) => idOf(k, only < 0 || i++ === only ? n : 'frei'))) as any[], home = only < 0 ? n : 'frei';
-        if (method === 'newSession' || method === 'openShell') args[0].cwd = at[home]; else if (method === 'folders') args[1] = at[home]; else if (method === 'updateProject') args[1] = { name: 'x', dirs: [] };
+        if (method === 'newSession' || method === 'openShell') args[0].cwd = at[home]; else if (method === 'folders') args[1] = at[home]; else if (method === 'listFiles') args[1] = at[n]; /* der Weg gehört zum genannten Projekt */ else if (method === 'fileText') args[1] = `${at[n]}${at[n].startsWith('/') ? '/' : '\\'}x.md`; else if (method === 'updateProject') args[1] = { name: 'x', dirs: [] };
         const real = only < 0 ? kinds.filter((k) => k !== 'peer') : kinds[only] === 'peer' ? [] : [kinds[only]], note = `${method} ${rule.projects} ${level} ${n} ${only}`, run = (): unknown => guard(method, args, rule, st, { terms, removed });
         const may = !!r.right && rule.projects !== 'keine' && (r.right === 'lesen' || level === 'arbeiten') && (method !== 'createProject' || rule.projects === 'alle'), shared = n === 'frei' || (rule.projects === 'alle' && n !== 'versteckt') || !real.length;
         tried++;

@@ -1,10 +1,12 @@
 import { t, tx } from '../shared/i18n';
 import type { Asset, Project, Session } from '../shared/types';
 import { api, removed, setUi, showDialog, toast, ui, type MenuItem } from './store';
-import { openAsset, openProject, openSession, openShell, park, startAgent, wake } from './dock-api';
+import { openAsset, openFile, openProject, openSession, openShell, park, startAgent, wake } from './dock-api';
 import { isUnix, quote } from './format';
 import { bare } from '../shared/peer';
 import { rightsOf } from './rights';
+import { plainPath } from './files';
+import { basename } from '../shared/projects';
 
 /** Was nicht geht, fehlt im Menü ganz. Trennlinien, die dadurch am Rand oder doppelt stünden, fallen weg. */
 export function clean(items: (MenuItem | null | false)[]): (MenuItem | null)[] {
@@ -63,6 +65,20 @@ export function assetMenu(a: Asset): (MenuItem | null)[] {
     work && { label: t(own ? 'menus.toBin' : 'menus.removeFromList'), danger: own, run: () => { api.hideAsset(a.id); if (own) toast(t('menus.inBin', { name: a.name })); else removed(a.id, t('menus.assetRemoved', { name: a.name })); } },
   ]);
 }
+/** Datei oder Ordner im Projekt, nur zum Ansehen: kein Umbenennen, Verschieben oder Löschen */
+export function fileMenu(projectId: string, path: string, folder: boolean): (MenuItem | null)[] {
+  const { far, files } = rightsOf(projectId), plain = plainPath(path);
+  return clean([
+    files && !folder && { label: t('menus.openBeside'), run: () => openFile(projectId, path, { side: true }) },
+    files && plain && { label: t('menus.giveToAgent'), run: () => givePath(projectId, path) },
+    null,
+    files && !folder && { label: t(far ? 'menus.openCopy' : 'menus.openDefault'), run: () => api.openFile(projectId, path) },
+    !far && { label: t(folder ? 'menus.showFolder' : 'menus.showInExplorer'), run: () => api.revealPath(path) },
+    plain && { label: t('menus.copyPath'), run: () => { api.copy(path); toast(t('menus.pathCopied')); } },
+  ]);
+}
+/** Der Pfad gilt nur auf dem PC des Projekts */
+export const givePath = (projectId: string, path: string): void => showDialog({ kind: 'give', projectId, samePc: true, what: basename(path), text: quote(path) });
 export const giveAsset = (a: Asset): void => showDialog({ kind: 'give', projectId: a.projectId, text: '', what: a.name, asset: a.id });
 export async function giveMeeting(id: string, name: string, projectId: string): Promise<void> {
   const file = await api.meetingProtocol(id);

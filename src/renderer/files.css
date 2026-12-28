@@ -1,0 +1,64 @@
+/* Abschnitt „Dateien“ und die gemeinsame Ansicht einer Datei */
+.page-body:has(> .files) { padding: 0; }
+.files { height: 100%; min-height: 360px; display: grid; grid-template-columns: clamp(210px, 30%, 340px) minmax(0, 1fr); }
+.files-side { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--linie); }
+.files-side .filter { flex: none; width: auto; max-width: none; margin: 10px 12px 8px; }
+.files-side .note { padding: 6px 14px; }
+.files-view { min-width: 0; min-height: 0; margin: 0 !important; display: flex; flex-direction: column; }
+.files-view > .empty { padding: 34px min(28px, 8cqi); }
+
+.file-tree { flex: 1; min-height: 0; overflow: hidden auto; padding: 0 6px 8px; overflow-anchor: none; }
+.file-tree:focus-visible { outline-offset: -2px; }
+.file-rows { position: relative; }
+.file-row { position: absolute; left: 0; right: 0; height: 28px; display: flex; align-items: center; gap: 7px; padding-right: 8px; border-radius: 5px; white-space: nowrap; }
+.file-row:hover { background: var(--tisch2); }
+.file-row .fold { flex: none; width: 12px; }
+.file-row .ico { color: var(--ink2); }
+.file-row .name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.file-row.quiet-dir, .file-row.is-note { color: var(--ink2); }
+.file-row.quiet-dir .ico { opacity: .6; }
+.file-row.is-note { font-size: 12.5px; }
+.file-row[aria-selected="true"] { background: var(--gruen-hell); font-weight: 600; }
+.file-tree:focus-visible .file-row.active { outline: 2px solid var(--fokus); outline-offset: -2px; }
+
+.file-head .btn[aria-pressed="true"] { background: var(--tisch3); box-shadow: 0 1px 2px rgb(0 0 0 / .16) inset; }
+.file-head > strong { flex: 0 1 auto; min-width: 60px; }
+.file-head > .soft { flex: 0 20 auto; min-width: 0; font-size: 12.5px; }
+.file-note { flex: none; padding: 7px 16px; background: var(--tisch3); font-size: 13px; }
+.file-body { flex: 1; min-height: 0; container-type: size; display: flex; flex-direction: column; }
+.file-body > * { flex: 1; min-height: 0; }
+.file-body > .note, .file-body > .empty { flex: none; padding: 24px min(28px, 8cqi); }
+/* Erst zeigen, wenn es dauert: Meist ist der Inhalt schneller da, als ein Satz zu lesen ist */
+.file-late { animation: spaet 300ms steps(1); }
+@keyframes spaet { from { opacity: 0 } }
+.file-body .stage img, .file-body .stage video { max-width: calc(100cqw - 36px); max-height: calc(100cqh - 36px); }
+.file-body .stage.zoom img { max-width: none; max-height: none; }
+.file-card { display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 8px; padding: 24px; overflow: auto; text-align: center; }
+.file-card > .ico { color: var(--ink2); }
+.file-card h3 { max-width: 100%; font-size: 17px; overflow-wrap: anywhere; }
+.file-card p { max-width: 52ch; }
+.file-card .actions { flex-wrap: wrap; justify-content: center; margin-top: 8px; }
+
+/* Text mit Zeilennummern. Was nicht zu sehen ist, setzt der Browser gar nicht erst */
+.code { overflow: auto; padding: 10px 0 16px; font: 13px/20px var(--mono); tab-size: 4; }
+.code-block { content-visibility: auto; width: max-content; min-width: 100%; }
+.code-block > div { counter-increment: line; padding: 0 20px 0 calc(var(--digits) * 1ch + 30px); white-space: pre; }
+.code-block > div::before { content: counter(line) / ""; position: sticky; left: 0; display: inline-block; width: calc(var(--digits) * 1ch + 16px); margin: 0 14px 0 calc(var(--digits) * -1ch - 30px); padding-right: 2px; text-align: right; background: var(--tisch); color: var(--ink2); user-select: none; }
+.code.wrap .code-block { width: auto; }
+.code.wrap .code-block > div { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.file-table { overflow: auto; padding: 6px 20px 20px; }
+.file-table .table { width: auto; min-width: 100%; }
+.file-table .table td { white-space: pre-wrap; vertical-align: top; }
+.file-table .table :is(th, td) { padding-right: 20px; }
+
+/* Neben einer zweiten Ansicht in einem schmalen Fenster: Name oben, Knöpfe darunter */
+@container (max-width: 300px) {
+  .file-head { flex-wrap: wrap; row-gap: 0; padding-block: 5px; }
+  .file-head > strong { flex: 1 1 calc(100% - 40px); }
+  .file-head > .soft { display: none; }
+}
+@container (max-width: 760px) {
+  .files { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(130px, 38%) minmax(0, 1fr); }
+  .files-side { border-right: 0; border-bottom: 1px solid var(--linie); }
+}

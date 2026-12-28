@@ -64,7 +64,7 @@ function idOf(of: Kind, n: string): string {
 function make(s: Shape, ids: (of: Kind) => string): unknown {
   switch (s.t) {
     case 'id': return ids(s.of);
-    case 'text': return s.re ? '07:30' : 'text'; case 'num': return Math.max(s.min, 2); case 'flag': return true; case 'one': return s.of[0];
+    case 'text': return !s.re ? 'text' : s.re.test('07:30') ? '07:30' : 'a1'; case 'num': return Math.max(s.min, 2); case 'flag': return true; case 'one': return s.of[0];
     case 'list': return [make(s.of, ids)]; case 'url': return 'https://a.at/'; case 'file': case 'rel': return 'a.txt'; case 'msg': return 'x';
     case 'obj': case 'result': return Object.fromEntries(Object.entries(s.of).map(([k, x]) => [k, make(x, ids)]));
   }
@@ -76,7 +76,8 @@ function argsFor(method: string, home: string, n = -1, other = ''): { args: any[
   let i = 0;
   const args = (route(method).args ?? []).map((s) => make(s, (of) => (i++ === n && of !== 'folder' && of !== 'peer' ? (Object.hasOwn(ROOT, other) ? idOf(of, other) : other) : idOf(of, home)))) as any[];
   if ((method === 'newSession' || method === 'openShell')) args[0].cwd = ROOT[home];
-  if (method === 'folders') args[1] = ROOT[home];
+  if (method === 'folders' || method === 'listFiles') args[1] = ROOT[home];
+  if (method === 'fileText') args[1] = `${ROOT[home]}\\.env`;
   if (method === 'updateProject') args[1].dirs = S.projects.find((p) => p.id === pid(home))!.dirs;
   return { args, count: i };
 }
@@ -86,7 +87,7 @@ function argsFor(method: string, home: string, n = -1, other = ''): { args: any[
 test('Ansehen: aus der ganzen Tabelle geht nur Lesendes durch', () => {
   for (const rule of [some('lesen'), all('lesen')]) {
     const through = methods.filter((m) => { try { guard(m, argsFor(m, 'alpha').args, rule, S, full); return true; } catch (e) { assert.ok(e instanceof Refused, `${m}: ${e}`); assert.ok(['recht', 'unbekannt'].includes(e.reason)); return false; } });
-    assert.deepEqual(through.sort(), ['assetText', 'history', 'meetingText', 'replay', 'search', 'searchAnswers', 'terms', 'usage', 'viewing']); // von Hand geschrieben: Wer die Tabelle ändert, muss hier vorbei
+    assert.deepEqual(through.sort(), ['agentHistory', 'assetText', 'history', 'meetingText', 'replay', 'search', 'searchAnswers', 'terms', 'usage', 'viewing']); // von Hand geschrieben: Wer die Tabelle ändert, muss hier vorbei
   }
   // Zusehen heißt nicht „hat er gesehen“: Der Hinweis auf dem anderen PC bleibt stehen
   assert.deepEqual(guard('viewing', [['pty-shell-alpha'], 'sitzung-alpha'], some('lesen'), S, extra), [['pty-shell-alpha'], '']);
@@ -100,7 +101,7 @@ test('Arbeiten: alles Vorgesehene geht, und was nie vorgesehen ist, auch dann ni
     refused(() => guard(m, argsFor(m, 'alpha').args, { projects: 'keine', ids: [pid('alpha')], level: 'arbeiten' }, S, full), 'recht', m);
   }
   const never = methods.filter((m) => !route(m).right);
-  for (const m of ['state', 'saveSettings', 'loadLayout', 'copy', 'clipboardText', 'revealPath', 'pickFolder', 'addAssets', 'openAsset', 'recorderStart', 'recorderCmd', 'remoteUpdate', 'remoteInvite', 'remoteRemove', 'onPatch', 'localUrl', 'unlockSite', 'copySitePassword', 'linkMeeting']) assert.ok(never.includes(m), m);
+  for (const m of ['state', 'saveSettings', 'loadLayout', 'copy', 'clipboardText', 'revealPath', 'pickFolder', 'addAssets', 'openAsset', 'openFile', 'recorderStart', 'recorderCmd', 'remoteUpdate', 'remoteInvite', 'remoteRemove', 'onPatch', 'localUrl', 'unlockSite', 'copySitePassword', 'linkMeeting']) assert.ok(never.includes(m), m);
 });
 
 test('Keine Kennung eines nicht freigegebenen Projekts kommt durch, an keiner Stelle', () => {
@@ -271,6 +272,44 @@ test('Fehlertexte: Kein Pfad geht hinüber, den die Gegenstelle nicht im Stand s
   const at = (dir: string, r: ShareRule): unknown => (discreet({ k: 'main.folderGone', p: { dir } }, r, S) as any).p.dir;
   assert.deepEqual([at(`${A}\\Anna's Ordner`, some()), at(`${A}\\..\\GEHEIM`, some()), at('D:\\sonst', all()), at('claude', some())], [`${A}\\Anna's Ordner`, '…', 'D:\\sonst', 'claude']); assert.equal(at(A, { projects: 'keine', ids: [], level: 'lesen' }), '…');
   const open = { ...S, projects: S.projects.filter((p) => !p.hidden) }; assert.equal(discreet(`open '${A}\\x'`, all(), open), `open '${A}\\x'`); assert.equal(cut(`open '${A}\\x'`, all()), "open '…");
+});
+
+test('Verlauf mit Subagents: Assets stehen nur daran, wenn die Gegenstelle sie auch im Stand sieht, und eine Kennung ist nie ein Weg', () => {
+  const run = { id: 'a1', title: 'Sucht', type: 'Explore', model: 'claude-opus-5-5', at: 1, until: 2, state: 'fertig', steps: 3 };
+  const h = { turns: [{ role: 'claude', text: 'Da', at: 1, agents: [run, { ...run, id: '../x' }, { ...run, state: 'neu' }], assets: ['asset-alpha', 'asset-GEHEIM', 'asset-fremder-ordner', 'gibt-es-nicht'] }], before: 0, now: { at: 5, tools: 2, agents: [run] } };
+  for (const [m, args] of [['history', ['sitzung-alpha']], ['agentHistory', ['sitzung-alpha', 'a1']]] as const) {
+    const out = release(m, args, h, some('lesen'), S, extra) as any; assert.deepEqual(out.turns[0].assets, ['asset-alpha'], m); assert.deepEqual(out.turns[0].agents.map((x: any) => [x.id, x.state]), [['a1', 'fertig'], ['a1', 'fertig']]); assert.deepEqual(out.now, h.now);
+  }
+  assert.deepEqual(guard('agentHistory', ['sitzung-alpha', 'a1', null], some('lesen'), S, extra), ['sitzung-alpha', 'a1', undefined]); refused(() => guard('agentHistory', ['sitzung-GEHEIM', 'a1'], some('lesen'), S, extra), 'fremd');
+  for (const id of ['', '..', '../a1', '..\\a1', 'a/b', 'C:', 'a1\0', 'a1\n', 'a.b', 'ä', 'a'.repeat(65), 7, null]) refused(() => guard('agentHistory', ['sitzung-alpha', id], some(), S, extra), 'form', String(id));
+});
+
+test('Dateien eines Projekts: nur mit „arbeiten“ und nur in seinen Ordnern, gleich wie man den Weg schreibt und ob alle Projekte freigegeben sind', () => {
+  const A = ROOT.alpha, p = pid('alpha'), ways: Record<string, (path: unknown, rule?: ShareRule, real?: Extra['real'], id?: string) => unknown> = {
+    listFiles: (path, rule = some(), real, id = p) => guard('listFiles', [id, path], rule, S, { terms, real })[1],
+    fileText: (path, rule = some(), real, id = p) => guard('fileText', [id, path], rule, S, { terms, real })[1],
+    wb: (path, rule = some(), real, id = p) => guardFile('file', id, path, rule, S, real).rel,
+  };
+  for (const [how, at] of Object.entries(ways)) for (const [rule, foreign] of [[some(), [ROOT.geheim, ROOT.beta, ROOT.unter, ROOT.versteckt]], [all(), [ROOT.geheim, ROOT.beta, ROOT.versteckt]]] as const) { // mit „alle“ gehört das Projekt darunter dazu
+    for (const [asked, want] of [[`${A}\\.env`, `${A}\\.env`], [`${A}/src/a b.ts`, `${A}\\src\\a b.ts`], ['c:\\PROJECTS\\Alpha\\src\\x.ts', `${A}\\src\\x.ts`], ['D:\\Extra\\alpha\\x.stl', 'D:\\Extra\\alpha\\x.stl']]) assert.equal(at(asked, rule), want, how);
+    for (const d of [`${A}\\..\\GEHEIM\\.env`, `${A}/../GEHEIM/.env`, `${A}\\src\\..\\..\\GEHEIM`, 'C:\\Projects', 'C:\\Projects\\alphabet\\x', 'C:\\Windows\\win.ini', 'D:\\', 'D:\\Extra', 'Z:\\alpha\\x', 'x.md', '..\\x', 'C:x.md', '/etc/passwd', 'file:///C:/Projects/alpha/x', '\\\\srv\\daten\\x', `\\\\?\\${A}\\x`, `\\\\.\\${A}\\x`, `\\\\localhost\\C$\\Projects\\alpha\\x`,
+      `${A}\\x.md:geheim`, `${A}\\GEHEIM~1\\x`, `${A}\\src.\\x`, `${A}\\src \\x`, `${A}\\x\0.md`, `${A}\\*`, ...foreign.map((f) => `${f}\\plan.md`)]) refused(() => at(d, rule), ['ordner', 'form'], `${how} ${d}`);
+    for (const id of ['gibt-es-nicht', '__proto__', ...(rule.projects === 'alle' ? [] : [pid('geheim'), pid('unter')])]) refused(() => at(`${ROOT.geheim}\\x`, rule, undefined, id), 'fremd', `${how} ${id}`);
+    refused(() => at(`${ROOT.versteckt}\\x`, rule, undefined, pid('versteckt')), 'fremd', how);
+    refused(() => at(`${A}\\.env`, { ...rule, level: 'lesen' }), 'recht', how); refused(() => at(`${A}\\.env`, { ...rule, projects: 'keine' }), 'recht', how);
+    // Eine Verknüpfung zählt, wohin sie führt, auch wenn sie erst auf dem Weg liegt oder ihr Ziel fehlt
+    for (const to of [ROOT.geheim, ROOT.beta, ...(rule.projects === 'alle' ? [] : [ROOT.unter]), 'C:\\Users\\GEHEIM\\.ssh', 'Z:\\weg']) refused(() => at(`${A}\\verweis\\x.md`, rule, (x) => x.replace(`${A}\\verweis`, to)), 'ordner', `${how} nach ${to}`);
+    assert.equal(at(`${A}\\verweis\\x.md`, rule, (x) => x.replace(`${A}\\verweis`, `${A}\\src`)), `${A}\\verweis\\x.md`, 'im Projekt bleibt sie offen');
+    refused(() => at(`${A}\\verweis\\neu.md`, rule, (x) => { if (/neu/.test(x)) throw new Error('fehlt'); return x.replace(`${A}\\verweis`, ROOT.geheim); }), 'ordner', how);
+  }
+  assert.equal(ways.listFiles(''), A); refused(() => ways.fileText(''), 'ordner'); refused(() => ways.wb(''), 'ordner'); for (const x of [undefined, 7, 'x'.repeat(2000)]) refused(() => ways.wb(x), 'form');
+
+  const E = (name: string, o: object = {}) => ({ name, folder: false, size: 5, at: 9, ...o }), list = { dir: A, entries: [E('GEHEIM-unter', { folder: true, size: 0 }), E('src', { folder: true, size: 0 }), E('drin', { folder: true, link: true }), E('raus', { folder: true, link: true }), E('.env')], rest: 2, geheim: 1 };
+  const real = (x: string): string => x.replace(`${A}\\raus`, ROOT.geheim).replace(`${A}\\drin`, `${A}\\src`), out = (rule: ShareRule, l: object = list, ask = real): unknown => release('listFiles', [p, A], l, rule, S, { terms, real: ask });
+  assert.deepEqual(out(some()), { dir: A, entries: [E('src', { folder: true, size: 0 }), E('drin', { folder: true, link: true }), { name: 'raus', folder: false, size: 0, at: 0, link: true }, E('.env')], rest: 2 });
+  assert.deepEqual((out(all()) as any).entries.map((e: any) => e.name), ['GEHEIM-unter', 'src', 'drin', 'raus', '.env']);
+  // Wird der Ordner zwischen Frage und Antwort zur Verknüpfung nach draußen, bleibt die Liste hier
+  assert.deepEqual(out(some(), { ...list, dir: `${A}\\src` }, (x) => x.replace(`${A}\\src`, ROOT.geheim)), { dir: '', entries: [], rest: 0 }); refused(() => out(some('lesen')), 'recht');
 });
 
 test('Antworten: Fremdes fällt heraus, bevor sie den PC verlassen', () => {

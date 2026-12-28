@@ -5,12 +5,13 @@
 import { win32 } from 'node:path';
 import type { TermInfo } from '../shared/api';
 import type { Msg } from '../shared/i18n';
-import type { Asset, Meeting, Project, Session, ShareLevel, ShareRule, State, Usage } from '../shared/types';
+import type { Asset, FileList, Meeting, Project, Session, ShareLevel, ShareRule, State, Usage } from '../shared/types';
 import { beyond, inside, norm, place, resolved, styleOf, under, type Style } from '../shared/projects';
 import { peerOf } from '../shared/peer';
 import { fit, isRel, Refused, route, safeName, TERM, type Kind } from './routes';
 import { showsLimits } from '../shared/verbrauch';
 import { ACCOUNT, blank, ENTRY, LIMIT, type Coll } from './sync';
+import type { FileKind } from './types';
 
 /** Was der Stand nicht enthält */
 export interface Extra {
@@ -196,6 +197,9 @@ export function guard(method: string, args: unknown, rule: ShareRule, state: Sta
       else if (change.dirs) change.dirs = change.dirs.map((d) => p.dirs.find((x) => norm(x) === norm(d)) ?? claim(v, d, extra)); // der gespeicherte, denn „/data/link/../extra“ ist auf der Platte ein anderer
       break;
     }
+    // Anders als bei folders auch mit „alle Projekte“ nur im Ordner des Projekts: Es geht um dessen Dateien, nicht um die Auswahl eines Ordners
+    case 'listFiles': a[1] = a[1] ? within(v, a[0] as string, a[1] as string, extra) : v.projects.get(a[0] as string)!.root; break;
+    case 'fileText': a[1] = within(v, a[0] as string, a[1] as string, extra); break;
     case 'folders': {
       const dir = a[1] as string;
       if (!some) { if (dir && !(a[1] = plain(dir, v.here))) throw new Refused('ordner'); break; }
@@ -225,7 +229,7 @@ export function plain(raw: string, here: Style = ''): string {
   return rest.length ? [m[1], ...rest].join('\\') : m[1].length === 2 ? m[1] + '\\' : m[1];
 }
 
-/** Der Ordner in der Schreibweise des Projekts. Wirft, wenn er nicht darin liegt oder in ein anderes, nicht freigegebenes Projekt darunter führt. */
+/** Ein Ordner oder eine Datei in der Schreibweise des Projekts. Wirft, wenn er nicht darin liegt oder in ein anderes, nicht freigegebenes Projekt darunter führt. */
 function within(v: View, projectId: string, raw: string, extra: Extra): string {
   const homes = dirsOf(v.projects.get(projectId)!), path = plain(raw, v.here), sep = slash(path);
   const base = path && homes.filter((d) => under(path, d)).sort((a, b) => place(b).length - place(a).length)[0];
@@ -345,13 +349,21 @@ export function release(method: string, args: readonly unknown[], result: unknow
   if (method === 'terms') return (result as TermInfo[]).map((t) => shareTerm(t, rule, state)).filter(Boolean);
   // Erst filtern, dann kürzen: Sonst verriete eine Lücke, wie viele andere Projekte das Wort enthalten
   const found = method === 'search' || method === 'searchAnswers' ? (result as { sessionId: string }[]).filter((h) => known(v, extra, 'session', h.sessionId)).slice(0, 80) : result;
-  const out = fit(r.result, found, { strict: false, id: (_of, id) => id });
+  // Zu einer Antwort gehören auch Dateien, die sie nicht im Stand sieht, etwa im Ordner eines anderen Projekts darunter
+  const turns = method === 'history' || method === 'agentHistory', out = fit(r.result, found, { strict: false, id: (of, id) => (turns && of === 'asset' && !known(v, extra, of, id) ? null : id) });
   // Gerechnet hat der Kern schon mit dieser Regel; hier fällt nur weg, was trotzdem einen Namen verriete
   if (method === 'usage') { const u = out as Usage; return { ...u, projects: u.projects.filter((p) => (p.id ? v.projects.has(p.id) : v.rule.projects === 'alle')), sessions: u.sessions.filter((x) => known(v, extra, 'session', x.id)) }; }
   if (r.result.t === 'result' && (out as { ok?: boolean }).ok === false) return { ok: false, error: discreet((out as { error: Msg }).error, rule, state) };
   const some = v.rule.projects === 'auswahl', once = { ...extra, real: extra.real && settle(extra.real) }, free = (d: string): boolean => { try { return !!within(v, projectOf(args), d, once); } catch { return false; } };
   // Eine hierher verschobene Sitzung nennt hier noch den Ordner ihres früheren Projekts, vielleicht eines ausgeblendeten
   if (method === 'cwds') return (out as string[]).filter((d) => (some ? free(d) : !v.foreign(d)));
+  if (method === 'listFiles') {
+    const l = out as FileList;
+    // Seit der Frage kann aus dem Ordner eine Verknüpfung geworden sein. Ordner anderer Projekte fehlen, und was hinter einer Verknüpfung nach draußen liegt, steht hier nicht
+    if (!l.dir || !free(l.dir)) return { dir: '', entries: [], rest: 0 };
+    let asked = 0;
+    return { ...l, entries: l.entries.filter((e) => v.owned(join(l.dir, e.name))).map((e) => (!e.link || (asked++ < 300 && free(join(l.dir, e.name))) ? e : { name: e.name, folder: false, size: 0, at: 0, link: true as const })).sort((a, b) => Number(b.folder) - Number(a.folder)) };
+  }
   if (!some) return out;
   if (method === 'folders') {
     const f = out as { dir: string; parent: string; dirs: string[] };
@@ -373,9 +385,14 @@ export function shareTerm(t: TermInfo, rule: ShareRule, state: State): TermInfo 
 /** Darf sie diesem Terminal zusehen? Nach jeder Änderung an Regel oder Stand für offene Ströme neu fragen. */
 export function guardTerm(ptyId: unknown, rule: ShareRule, state: State, extra: Extra): string { return guard('replay', [ptyId], rule, state, extra)[0] as string; }
 
-export function guardFile(kind: unknown, id: unknown, rel: unknown, rule: ShareRule, state: State, real?: Extra['real']): { kind: 'asset' | 'thumb' | 'meeting'; id: string; rel?: string } {
+export function guardFile(kind: unknown, id: unknown, rel: unknown, rule: ShareRule, state: State, real?: Extra['real']): { kind: FileKind; id: string; rel?: string } {
   const v = view(state, rule);
-  need(v, 'lesen');
+  need(v, kind === 'file' ? 'arbeiten' : 'lesen');
+  if (kind === 'file') {
+    if (typeof id !== 'string' || typeof rel !== 'string' || rel.length > 1000) throw new Refused('form');
+    if (!v.projects.has(id)) throw new Refused('fremd');
+    return { kind, id, rel: within(v, id, rel, { terms: [], real }) };
+  }
   if (typeof id !== 'string' || (kind !== 'asset' && kind !== 'thumb' && kind !== 'meeting')) throw new Refused('form');
   if (kind !== 'meeting') { if (!index(v.state.assets).has(id)) throw new Refused('fremd'); unlinked(v, index(state.assets).get(id)!, real); return { kind, id }; }
   const m = index(v.state.meetings).get(id);

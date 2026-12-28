@@ -168,6 +168,11 @@ const TOKENS: Shape = { t: 'list', of: int(0, 1e15), max: 5, full: true };
 /** Wann ein Plan läuft. Unbekanntes von einer neueren Werkbank wird „einmal“, und wann es wirklich so weit ist, sagt next */
 export const WHEN = { time: text(5, TIME), repeat: one('einmal', 'taeglich', 'werktags', 'woechentlich'), days: list(int(1, 7), 7) };
 export const TERM = obj({ id: id('pty'), kind: one('shell', 'claude'), sessionId: maybe('session'), projectId: id('project'), name: text(1000), icon: text(8), exited: flag });
+const AGENT = obj({ id: text(64, /^[\w-]+$/), title: text(300), type: text(100), model: text(100), at: time, until: time, state: one('fertig', 'laeuft', 'abgebrochen'), steps: int(0, 1e6) });
+const HISTORY = obj({
+  turns: list(obj({ role: one('claude', 'du'), text: LONG, at: time, tools: opt(int(0, 1e6)), images: opt(int(0, 1e4)), agents: opt(list(AGENT, 200)), assets: opt(list(id('asset'), 12)) }), 20_000), before: int(0, 2 ** 50),
+  now: opt(obj({ at: time, tools: int(0, 1e6), agents: list(AGENT, 200) })),
+});
 export const EXIT = obj({ ptyId: id('pty'), sessionId: maybe('session'), code: int(-(2 ** 32), 2 ** 32), early: flag });
 
 export const ROUTES = {
@@ -184,12 +189,13 @@ export const ROUTES = {
   // Unbekanntes gilt als „nicht abgeschickt“
   submit: { ...work, args: [id('pty'), text(2_000_000)], result: one('pasted', 'sent') },
   resize: { ...work, args: [id('pty'), int(0, 2000), int(0, 2000)] },
-  replay: { ...look, args: [id('pty')], result: LONG }, firstLook: local, windowsBuild: local, system: local,
+  replay: { ...look, args: [id('pty')], result: LONG }, firstLook: local, showTerm: local, windowsBuild: local, system: local, recording: local,
   closeTerm: { ...work, args: [id('pty')] },
   // An alle, damit auch die Gegenstelle davon erfährt, deren Terminal gerade verdeckt wurde
   viewing: { kind: 'verteilt', right: 'lesen', to: 'alle', args: [list(id('pty'), 200), maybe('session')] },
 
-  history: { ...look, args: [id('session'), opt(int(0, 2 ** 50))], result: obj({ turns: list(obj({ role: one('claude', 'du'), text: LONG, at: time, tools: opt(int(0, 1e6)), images: opt(int(0, 1e4)) }), 20_000), before: int(0, 2 ** 50) }) },
+  history: { ...look, args: [id('session'), opt(int(0, 2 ** 50))], result: HISTORY },
+  agentHistory: { ...look, args: [id('session'), text(64, /^[\w-]+$/), opt(int(0, 2 ** 50))], result: HISTORY },
   search: { kind: 'verteilt', right: 'lesen', to: 'alle', join: 'neueste', args: [text(1000)], result: list(obj({ sessionId: id('session'), text: text(500), at: time }), 200) },
   // Eine ältere Werkbank kennt das nicht und antwortet 404: Ihre Treffer fehlen dann, ohne Meldung
   searchAnswers: { kind: 'verteilt', right: 'lesen', to: 'alle', join: 'beste', args: [text(1000)], result: list(obj({ sessionId: id('session'), text: text(500), at: time, before: int(0, 2 ** 50), exact: opt(flag) }), MOST) },
@@ -221,6 +227,10 @@ export const ROUTES = {
   assetText: { ...look, args: [id('asset')], result: LONG },
   // Legt für Bilder aus dem Chat drüben eine Datei an, darum „arbeiten“
   assetFile: { ...special, as: 'datei', right: 'arbeiten', args: [id('asset'), opt(id('session'))], result: PATH },
+  // Der Ordner zeigt auch, was kein Fund ist, etwa Zugangsdaten in .env. Darum „arbeiten“
+  listFiles: { ...work, args: [id('project'), PATH], result: obj({ dir: PATH, entries: list(obj({ name: text(1000), folder: flag, size: int(0, 2 ** 50), at: time, link: opt(flag) }), 5000), rest: int(0, 1e9) }) },
+  fileText: { ...work, args: [id('project'), PATH], result: LONG },
+  openFile: { ...special, as: 'datei', args: [id('project'), PATH] },
   hideAsset: { ...work, removes: true, args: [id('asset')] },
   openAsset: { ...special, as: 'datei', args: [id('asset')] },
   revealAsset: { ...special, as: 'explorer', args: [id('asset')] },

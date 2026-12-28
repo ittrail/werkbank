@@ -48,7 +48,7 @@ void app.whenReady().then(async () => {
     rec.open(); await until(() => state.running, 'Recorder bereit');
     // Wie im Hauptfenster: ein <webview> mit seite.ts als Preload
     app.on('web-contents-created', (_e, wc) => { if (wc.getType() === 'webview') trail.add(wc); });
-    const win = new BrowserWindow({ x: -30000, y: 0, width: 900, height: 700, show: false, focusable: false, skipTaskbar: true, webPreferences: { webviewTag: true, backgroundThrottling: false } });
+    const win = new BrowserWindow({ x: process.platform === 'win32' ? -30000 : 0, y: 0, width: 900, height: 700, show: false, focusable: false, skipTaskbar: true, webPreferences: { webviewTag: true, backgroundThrottling: false } });
     win.webContents.on('will-attach-webview', (_e, prefs) => { prefs.preload = path.join(__dirname, 'aufnahme', 'seite.js'); prefs.contextIsolation = true; prefs.sandbox = true; prefs.nodeIntegration = false; prefs.nodeIntegrationInSubFrames = true; });
     win.showInactive(); await win.loadURL(`data:text/html,<body style="margin:0"><webview src="${base}/kasse?kunde=Adresse-99%23Anker-10" style="width:880px;height:660px">`);
     let wc: WebContents; await until(() => (wc = webContents.getAllWebContents().find((w) => w.getType() === 'webview')!)?.getURL().includes('/kasse') && !wc.isLoading(), 'Seite geladen'); wc = wc!;

@@ -165,6 +165,7 @@
   "menuSidebar": "Show or Hide Project List",
   "menuPane": "Switch Between Project List and Workspace",
   "menuSplit": "Move Tab to the Side",
+  "menuSwitch": "Switch Between Terminal and History",
   "menuBigger": "Larger Text",
   "menuSmaller": "Smaller Text",
   "menuNormal": "Normal Text Size",

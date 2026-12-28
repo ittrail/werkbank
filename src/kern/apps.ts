@@ -21,6 +21,8 @@ export interface AppContext {
 export class AppFinder {
   private procs = new Map<number, Proc>();
   private titles = new Map<string, { title: string; ok: boolean; at: number; misses: number }>();
+  /** Arbeitsordner, einzeln erfragt, nach Prozess und Startzeit */
+  private folders = new Map<string, string>();
   private docker: { at: number; apps: { port: number; dirs: string[]; name: string }[] } = { at: 0, apps: [] };
 
   async find(ctx: AppContext): Promise<RunningApp[]> {
@@ -30,13 +32,14 @@ export class AppFinder {
     await system().describe(new Set(list.flatMap(({ p }) => this.chain(p))));
     const found: RunningApp[] = [];
     const seen = new Set<number>();
-    const mine = list.flatMap(({ port, pid, p }) => { const own = this.match(p, ctx); return own ? [{ port, pid, p, own, probe: this.probe(port, pid, isYoung(p)) }] : []; }); // alle Ports zugleich fragen
+    const mine = list.flatMap(({ port, pid, p }) => { const own = this.match(p, ctx) ?? this.orphan(p, ctx); return own ? [{ port, pid, p, own, probe: this.probe(port, pid, isYoung(p)) }] : []; }); // alle Ports zugleich fragen
     for (const { port, pid, p, own, probe } of mine) {
       const t = await probe;
       if (!t.ok || seen.has(port)) continue;
       seen.add(port);
       found.push({ id: `${port}`, projectId: own.projectId, sessionId: own.sessionId, ptyId: own.ptyId, port, url: `http://localhost:${port}/`, title: t.title || p.name.replace(/\.exe$/i, ''), process: p.name, pid });
     }
+    for (const k of this.folders.keys()) if (!procs.has(Number(k.split('/')[0]))) this.folders.delete(k);
     this.askDocker();
     // Alle Container zugleich fragen: Nacheinander hielte jeder stumme Port die ganze Runde auf
     const boxes = this.docker.apps.flatMap((d) => { const projectId = d.dirs.map((x) => ctx.projectByPath(x)).find(Boolean); return projectId && !seen.has(d.port) ? [{ d, projectId, probe: this.probe(d.port, 0) }] : []; });
@@ -59,6 +62,13 @@ export class AppFinder {
     // „npm run dev“ nennt keinen Pfad, läuft aber in seinem Ordner. Ein Tunnel per ssh nicht: Dessen Ordner ist nur der, in dem man gerade stand
     const projectId = byPath(args) ?? (p.cwd && p.name !== 'ssh' ? ctx.projectByPath(p.cwd) : undefined) ?? o?.projectId ?? byPath(p.exe);
     return projectId ? { projectId, sessionId: o?.sessionId, ptyId: o?.ptyId } : undefined;
+  }
+
+  /** Der Server läuft noch, die Sitzung, die ihn gestartet hat, nicht mehr: Dann sagt nur noch sein Arbeitsordner, wohin er gehört. Ein Tunnel per ssh hat keinen. */
+  private orphan(p: Proc, ctx: AppContext): { projectId: string; sessionId?: string; ptyId?: string } | undefined {
+    const ask = system().folder; if (!ask || p.cwd || !p.start || /^ssh(\.exe)?$/i.test(p.name)) return undefined;
+    const key = `${p.pid}/${p.start}`, dir = this.folders.get(key) ?? ask(p.pid); this.folders.set(key, dir);
+    const projectId = dir && ctx.projectByPath(dir.replace(/(?<!:)\\+$/, '')); return projectId ? { projectId } : undefined;
   }
 
   /** Der Prozess und wer ihn gestartet hat */

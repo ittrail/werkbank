@@ -1,9 +1,9 @@
 /** Der Recorder ohne Python, nach außen wie Recorder aus recorder.ts. Er hält Zustand und session.json, die Arbeit macht das versteckte Fenster (src/aufnahme/fenster.ts). */
 import fs from 'node:fs';
 import path from 'node:path';
-import { globalShortcut, screen } from 'electron';
+import { globalShortcut, screen, type MessagePortMain } from 'electron';
 import type { FromRec, Rect } from '../aufnahme/botschaft';
-import { screenAt } from '../aufnahme/flaeche';
+import { onOne, screenAt } from '../aufnahme/flaeche';
 import { folderName, mendSession, Session } from '../aufnahme/sitzung';
 import { replaceFile } from '../kern/schreiben';
 import { msg, t, tx, type Msg } from '../shared/i18n';
@@ -12,17 +12,17 @@ import { ShotEditors } from './bild';
 import { IDLE, type Recorder, type RecorderEvents } from './recorder';
 import { mayListen, RecorderWindow } from './recorder-fenster';
 import type { PagePicture, Sink, Trail } from './zeitachse';
-import { Badge, Frames, monitors, Selection, type Stage } from './ueber';
-
-/** Erst beim Gebrauch geladen: Die Systemaufrufe von Windows gibt es anderswo nicht */
-const win32 = (): typeof import('../aufnahme/win32') => require('../aufnahme/win32');
+import { dpiAwareness, monitors, screenOf, screens, virtualScreen, WINDOWS } from './schirm';
+import { Badge, Frames, Selection, type Stage } from './ueber';
 
 interface Region { uid: number; rect: Rect; state: 'preview' | 'starting' | 'rec' | 'error'; startS: number | null; /** Das Video, in das er gerade aufnimmt, und ob es ohne Grafikkarte entsteht */ id?: string; software?: boolean }
 /** So lange darf das Fenster nach dem Stopp noch schreiben. Danach gilt es als abgestürzt */
 const STOP_MS = 10_000, TEST = !!process.env.WERKBANK_TEST;
+/** Außerhalb von Windows: So lange braucht der Bildschirm, bis nichts mehr von dem zu sehen ist, was gerade darüberlag (docs/RECORDER.md) */
+const GONE_MS = 120;
 const NEW: RecorderState = { ...IDLE, neu: true };
-/** Tasten während einer Aufnahme und solange die Seite offen ist. Prüfungen nehmen welche, die keine Tastatur hat: Die echten gehören der Werkbank, mit der gerade jemand arbeitet */
-const KEYS = { A: 'F13', S: 'F14', V: 'F15' }, combo = (k: keyof typeof KEYS): string => (TEST ? `Control+Alt+Shift+${KEYS[k]}` : `Control+Alt+${k}`);
+/** Tasten während einer Aufnahme und solange die Seite offen ist. Prüfungen nehmen unter Windows welche, die keine Tastatur hat: Die echten gehören der Werkbank, mit der gerade jemand arbeitet */
+const KEYS = { A: 'F13', S: 'F14', V: 'F15' }, combo = (k: keyof typeof KEYS): string => (TEST && WINDOWS ? `Control+Alt+Shift+${KEYS[k]}` : `Control+Alt+${k}`);
 const clock = (s: number): string => [s / 3600, (s % 3600) / 60, s % 60].map((x) => String(Math.floor(x)).padStart(2, '0')).join(':');
 
 export class Aufnahme implements Pick<Recorder, 'state' | 'open' | 'close' | 'shutdown' | 'start' | 'send' | 'langChanged'> {
@@ -45,15 +45,15 @@ export class Aufnahme implements Pick<Recorder, 'state' | 'open' | 'close' | 'sh
 
   /** open: Datei, in der steht, wohin gerade aufgenommen wird. Liegt sie beim Start noch da, ist die App dabei abgestürzt */
   constructor(private openFile: string, private ev: RecorderEvents, private stage: Stage = { monitors, show: !TEST }, dark = (): boolean => false, private trail?: Trail) {
-    this.editors = new ShotEditors(stage.show, dark); this.frames = new Frames(stage); this.badge = new Badge(stage, () => this.mark());
-    this.picker = new Selection(stage, async (rects, ports) => this.win?.freeze(rects, ports));
+    this.editors = new ShotEditors(stage.show, dark); this.frames = new Frames(stage); this.badge = new Badge(stage, () => this.mark(), () => this.regions.map((r) => r.rect));
+    this.picker = new Selection(stage, (rects, ports) => this.hold(rects, ports));
   }
   private editors: ShotEditors;
   private frames: Frames;
   private badge: Badge;
   private picker: Selection;
   /** Ein Bildschirm kam dazu, ging weg oder ist anders skaliert */
-  private moved = (): void => { this.picker.cancel(); this.frames.clear(); this.push(); };
+  private moved = (): void => { this.picker.cancel(); this.frames.clear(); if (!WINDOWS) this.watch(); this.push(); };
 
   open(): void {
     this.wanted = true;
@@ -82,12 +82,13 @@ export class Aufnahme implements Pick<Recorder, 'state' | 'open' | 'close' | 'sh
 
   start(projectId: string, project: string, parentDir: string, o: RecorderOptions): void {
     if (this.s || !this.win) return;
-    const system = o.loopback !== '-' && mayListen(), mic = o.mic === '-' ? '' : this.state.mics.includes(o.mic) ? o.mic : this.state.defaultMic, fps = Math.max(1, Math.min(30, Math.trunc(Number(o.fps)) || 10));
-    try { this.s = new Session(parentDir, { project, fps, cursor: !!o.cursor, aec: !!mic && !!o.aec, noise: !!mic && !!o.noise, monitors: this.stage.monitors(), virtualScreen: win32().virtualScreen(), dpi: win32().dpiAwareness() }); } catch (e) { this.ev.message('error', (e as Error).message); return; }
+    const loops = process.platform !== 'linux', system = loops && o.loopback !== '-' && mayListen(), aec = loops && !!o.aec, // ohne den Ton des PCs gibt es auch nichts, womit sich das Echo vergleichen ließe
+      mic = o.mic === '-' ? '' : this.state.mics.includes(o.mic) ? o.mic : this.state.defaultMic, fps = Math.max(1, Math.min(30, Math.trunc(Number(o.fps)) || 10)), cursor = !WINDOWS || !!o.cursor; // im Strom ist der Mauszeiger immer dabei
+    try { this.s = new Session(parentDir, { project, fps, cursor, aec: !!mic && aec, noise: !!mic && !!o.noise, monitors: this.stage.monitors(), virtualScreen: virtualScreen(), dpi: dpiAwareness() }); } catch (e) { this.ev.message('error', (e as Error).message); return; }
     const s = this.s;
     this.unsaved = this.software = false;
     try { fs.mkdirSync(path.dirname(this.openFile), { recursive: true }); replaceFile(this.openFile, JSON.stringify({ dir: s.dir, projectId })); } catch (e) { console.error('Merker der Aufnahme:', e); }
-    this.win.send({ cmd: 'start', dir: s.dir, stamp: s.stamp, t0: s.t0, fps, cursor: !!o.cursor, system, mic, aec: !!o.aec, noise: !!o.noise });
+    this.win.send({ cmd: 'start', dir: s.dir, stamp: s.stamp, t0: s.t0, fps, cursor, system, mic, aec, noise: !!o.noise });
     for (const r of this.regions) this.film(r);
     this.keep(() => s.save());
     this.clock = setInterval(() => this.push(), 250);
@@ -100,7 +101,7 @@ export class Aufnahme implements Pick<Recorder, 'state' | 'open' | 'close' | 'sh
     this.picker.cancel();
     this.stopping = setTimeout(() => this.win?.kill(), STOP_MS);
     this.trail?.stop(); // vorher, damit noch jede Zeile in die Sitzung kommt
-    this.win!.send({ cmd: 'stop' });
+    if (this.holding) void this.holding.then(() => this.win?.send({ cmd: 'stop' })); else this.win!.send({ cmd: 'stop' }); // ein Screenshot, der gerade entsteht, gehört noch dazu
     this.edited = this.editors.finish(); // ihre Änderungen gehören noch in die Sitzung
   }
   private edited = Promise.resolve();
@@ -169,7 +170,7 @@ export class Aufnahme implements Pick<Recorder, 'state' | 'open' | 'close' | 'sh
   /* ---- Bereiche */
   private addRegion(rect: Rect): void {
     if (!this.win) return;
-    const r: Region = { uid: ++this.uid, rect: rect.map((v) => Math.trunc(v)) as Rect, state: 'preview', startS: null };
+    const whole = rect.map((v) => Math.trunc(v)) as Rect, r: Region = { uid: ++this.uid, rect: WINDOWS ? whole : onOne(whole, screens()), state: 'preview', startS: null };
     this.regions.push(r);
     this.watch();
     if (this.s && !this.stopping) { this.film(r); this.keep(() => this.s!.save()); }
@@ -182,14 +183,14 @@ export class Aufnahme implements Pick<Recorder, 'state' | 'open' | 'close' | 'sh
     this.regions = this.regions.filter((x) => x !== r);
     this.watch(); this.push();
   }
-  private watch(): void { this.win?.send({ cmd: 'watch', areas: this.regions.map(({ uid, rect }) => ({ uid, rect })) }); }
+  private watch(): void { this.win?.send({ cmd: 'watch', areas: this.regions.map(({ uid, rect }) => ({ uid, rect, ...(!WINDOWS && { screen: screenOf(rect) }) })) }); if (!WINDOWS) this.badge.place(); }
   private film(r: Region): void {
     const s = this.s!, [x, y, w, h] = r.rect;
     r.id = undefined; // Geht das Anlegen schief, darf er nicht in die alte Datei schreiben
     this.keep(() => { r.id = s.addVideo(r.rect, t('recorder.area', { n: r.uid }), screenAt(this.stage.monitors(), [x + (w >> 1), y + (h >> 1)])); });
     if (!r.id) { r.state = 'error'; return; }
     Object.assign(r, { state: 'starting', startS: null, software: this.software });
-    this.win!.send({ cmd: 'film', uid: r.uid, id: r.id, rect: r.rect, software: this.software });
+    this.win!.send({ cmd: 'film', uid: r.uid, id: r.id, rect: r.rect, ...(!WINDOWS && { screen: screenOf(r.rect) }), software: this.software });
   }
   private filmEnded(m: Extract<FromRec, { ev: 'ended' }>): void {
     const s = this.s!, r = this.regions.find((x) => x.uid === m.uid && x.id === m.id);
@@ -210,16 +211,33 @@ export class Aufnahme implements Pick<Recorder, 'state' | 'open' | 'close' | 'sh
     const at = this.s?.t();
     if (what === 'shot' && at === undefined) { this.badge.show(t('recorder.shotNeedsRecording'), 2.5); return; }
     if (!this.state.running || this.stopping) return;
+    if (!WINDOWS) this.blind(true);
     void this.picker.open(t(what === 'shot' ? 'recorder.selectShot' : 'recorder.selectVideo'), (rect) => {
+      if (!WINDOWS) this.blind(false);
       if (rect && what === 'shot') { this.shoot(rect, at, true); return; }
       this.win?.send({ cmd: 'thaw' });
       if (rect) this.addRegion(rect);
     });
   }
+  /** Solange die Auswahl offen ist, stehen die Filme: Sie läge sonst darin */
+  private clearing?: NodeJS.Timeout;
+  private blind(on: boolean): void { clearTimeout(this.clearing); if (on) this.win?.send({ cmd: 'blind', on }); else this.clearing = setTimeout(() => this.win?.send({ cmd: 'blind', on }), GONE_MS); }
+  /** Hält Bildschirme fest. Wo sich Rahmen und Hinweis nicht ausnehmen lassen, sind sie so lange weg */
+  private holding?: Promise<void>;
+  private hold(rects: Rect[], ports?: MessagePortMain[]): Promise<void> {
+    if (WINDOWS) return this.win?.freeze(rects, ports) ?? Promise.resolve();
+    const all = (async () => {
+      const seen = [this.frames.veil(true), this.badge.veil(true)].some(Boolean);
+      try { if (seen) await new Promise((r) => setTimeout(r, GONE_MS)); await this.win?.freeze(rects, ports); } finally { if (seen) this.frames.veil(false); this.badge.veil(false); }
+    })(), quiet: Promise<void> = all.catch((e: Error) => { this.dark(e.message); }).then(() => { if (this.holding === quiet) this.holding = undefined; });
+    this.holding = quiet;
+    return all;
+  }
+  private dark(why: string): void { console.error('Bildschirm:', why); this.s?.log('screen', why); this.ev.message('warning', msg('recorder.screenFailed', { why })); }
   private shoot(rect: Rect, t = this.s?.t(), frozen = false): void {
     const s = this.s;
     if (!s || t === undefined || this.stopping) return;
-    this.keep(() => { const id = s.nextShot(); this.asked.set(id, { rect, t, edit: frozen }); this.win!.send({ cmd: 'shot', id, file: s.path('screenshots', `${id}.png`), rect, frozen }); });
+    this.keep(() => { const id = s.nextShot(); this.asked.set(id, { rect, t, edit: frozen }); const go = (frozen: boolean): void => this.win?.send({ cmd: 'shot', id, file: s.path('screenshots', `${id}.png`), rect, frozen }); if (WINDOWS || frozen) go(frozen); else void this.hold([rect]).then(() => go(true), () => this.asked.delete(id)); });
   }
   private edit(id: string): void { const s = this.s ?? this.last; if (s && !this.stopping) this.editors.edit(s, id, () => { this.push(); this.ev.changed(s.dir); }); }
   private mark(): void {
@@ -266,6 +284,7 @@ export class Aufnahme implements Pick<Recorder, 'state' | 'open' | 'close' | 'sh
         this.ev.message(m.blocked ? 'error' : 'warning', m.kind === 'system' ? msg('recorder.systemLost') : m.blocked ? msg('recorder.micBlocked') : m.device ? msg('recorder.micLost', { name: m.device }) : msg('recorder.micFailed', { why: m.error }));
         return;
       case 'back': if (s) this.ev.message('warning', m.kind === 'system' ? msg('recorder.systemBack') : msg('recorder.micBack', { name: m.device })); return;
+      case 'dark': this.dark(m.error); return;
       case 'echo': if (s) this.ev.message('warning', msg('recorder.echoOff')); return;
       case 'shot': {
         const a = this.asked.get(m.id); this.asked.delete(m.id);

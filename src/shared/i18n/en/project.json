@@ -97,8 +97,17 @@
   "meetingRecord": "Start recording",
   "meetingsEmpty": "No meetings yet",
   "meetingsEmptyText": "Record sound, screen areas and screenshots, or just one of them. Afterwards you hand the notes over to an agent.",
-  "meetingsEmptyLink": "Werkbank can only record on Windows so far. If the folder of a recording is on this PC, link it. Then you can play it here and hand the notes over to an agent.",
-  "meetingsEmptyFar": "Werkbank can only record on Windows so far. Anything recorded on {name} shows up here by itself.",
+  "meetingsWayland": "On Linux, Werkbank can only record with X11 so far, and this session runs on Wayland.",
+  "meetingsEmptyLink": {
+    "win32": "If the folder of a recording is on this PC, link it. Then you can play it here and hand the notes over to an agent.",
+    "darwin": "Werkbank can’t record on the Mac yet. If the folder of a recording is on this PC, link it. Then you can play it here and hand the notes over to an agent.",
+    "linux": "On Linux, Werkbank can only record with X11 so far, and this session runs on Wayland. If the folder of a recording is on this PC, link it. Then you can play it here and hand the notes over to an agent."
+  },
+  "meetingsEmptyFar": {
+    "win32": "Anything recorded on {name} shows up here by itself.",
+    "darwin": "Werkbank can’t record on the Mac yet. Anything recorded on {name} shows up here by itself.",
+    "linux": "On Linux, Werkbank can only record with X11 so far, and this session runs on Wayland. Anything recorded on {name} shows up here by itself."
+  },
   "videos": {
     "one": "{n} video",
     "other": "{n} videos"

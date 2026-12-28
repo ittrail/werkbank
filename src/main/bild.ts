@@ -1,11 +1,12 @@
 /** Fenster „Screenshot bearbeiten“, eines je Screenshot. Ein gewöhnliches Fenster ohne Zugriff auf Node; gespeichert wird hier. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { BrowserWindow, screen } from 'electron';
+import { BrowserWindow } from 'electron';
 import type { Edited, Look, Shown } from '../aufnahme/bild-bruecke';
 import type { Session } from '../aufnahme/sitzung';
 import { getLang, locale } from '../shared/i18n';
 import { recorderSession } from './recorder-fenster';
+import { displayOf } from './schirm';
 
 /** Antwortet die Seite so lange nicht, geht das Fenster ohne sie zu */
 const LATE_MS = 10_000;
@@ -22,7 +23,7 @@ export class ShotEditors {
     const shot = s.shots.get(id), key = `${s.stamp}/${s.epoch}/${id}`, have = this.open.get(key)?.win;
     if (have) { if (this.show) { if (have.isMinimized()) have.restore(); have.show(); have.focus(); } return; }
     if (!shot) return;
-    const { x, y, width, height } = shot.region as { x: number; y: number; width: number; height: number }, d = screen.getDisplayMatching(screen.screenToDipRect(null, { x, y, width, height })), area = d.workArea;
+    const { x, y, width, height } = shot.region as { x: number; y: number; width: number; height: number }, d = displayOf([x, y, width, height]), area = d.workArea;
     // So groß, dass das Bild in Originalgröße hineinpasst, wenn der Bildschirm es hergibt
     const w = Math.round(Math.min(area.width * 0.9, Math.max(760, width / d.scaleFactor + 40))), h = Math.round(Math.min(area.height * 0.9, Math.max(560, height / d.scaleFactor + 330)));
     const win = new BrowserWindow({ x: area.x + (area.width - w >> 1), y: area.y + (area.height - h >> 1), width: w, height: h, minWidth: 560, minHeight: 440, show: false, title: 'Werkbank', backgroundColor: this.look().dark ? '#1A211D' : '#F4F6F0', autoHideMenuBar: true,

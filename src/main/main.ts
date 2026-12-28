@@ -8,6 +8,7 @@ import type { Settings } from '../shared/types';
 import { createKern, type Kern } from '../kern/kern';
 import { Unsaved } from '../kern/speicher';
 import type { Umgebung } from '../kern/umgebung';
+import { isRunnable } from '../remote/files';
 import { PeerError } from '../remote/wire';
 import { readMeeting, writeProtocol } from '../kern/meetings';
 import { Aufnahme, mendOpen } from './aufnahme';
@@ -18,6 +19,7 @@ import { autostartEntry, autostartFile, canThumb, DESKTOP, frame, languageTags, 
 import { peerOf, systemOf } from '../shared/peer';
 import { norm } from '../shared/projects';
 import { noteTunnel } from '../shared/tunnel';
+import { recording } from '../shared/env';
 import { getSystem, setSystem, shortcutFor } from '../shared/tasten';
 import { LANGS, msg, pickLang, setLang, t, tx, type Msg } from '../shared/i18n';
 
@@ -71,10 +73,10 @@ const recorderEvents: RecorderEvents = {
 };
 const python = new Recorder(app.isPackaged ? path.join(process.resourcesPath, 'recorder') : path.join(app.getAppPath(), 'recorder'), recorderEvents), openRecording = path.join(DIR, 'cache', 'aufnahme.json');
 /** Klicks und Fehler aus dem eingebauten Browser, für den Recorder ohne Python */
-const trail = windows ? new Trail() : undefined;
-/** Der bisherige aus Python oder der ohne (docs/RECORDER.md), je nach Einstellung */
+const records = recording(process.platform, process.env) === 'yes', trail = records ? new Trail() : undefined;
+/** Der bisherige aus Python oder der ohne (docs/RECORDER.md), je nach Einstellung. Den bisherigen gibt es nur unter Windows */
 let recorder: Recorder | Aufnahme = python, neu: Aufnahme | undefined;
-const wished = (): Recorder | Aufnahme => (store.settings.recorder.neu ? neu ??= new Aufnahme(openRecording, recorderEvents, undefined, isDark, trail) : python);
+const wished = (): Recorder | Aufnahme => (!windows || store.settings.recorder.neu ? neu ??= new Aufnahme(openRecording, recorderEvents, undefined, isDark, trail) : python);
 /** Ob die Seite „Aufnahme“ offen ist */
 let onStage = false;
 /** Gewechselt wird nie während einer Aufnahme. Der andere muss erst ganz zu sein, denn er hält noch die Tastenkürzel */
@@ -124,7 +126,7 @@ const kern: Kern = openKern({
   trace: TEST ? (kind, text) => { if (kind === 'start') lap(text); else console.log(`push ${text}`); } : undefined,
   on: {
     patch: (p) => { if (p.sessions) announce(); send('patch', p); },
-    termData: (id, d, left) => send('termData', id, d, left), termExit: (e) => send('termExit', e), termInfo: (x) => send('termInfo', x), termSize: (e) => send('termSize', e),
+    termData: (...a) => send('termData', ...a), termExit: (e) => send('termExit', e), termInfo: (x) => send('termInfo', x), termSize: (e) => send('termSize', e),
     toast, recorded: (id, projectId) => send('recorded', id, projectId),
     language: () => { for (const r of recorders()) r.langChanged(); badge(...badged); if (mac) Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate((name) => command(name, webContents.getFocusedWebContents()), putAway))); },
   },
@@ -390,6 +392,8 @@ const tells: Methods = {
   badge,
   openAsset: async (id: string) => { const f = await kern.call('assetFile', [id]) as string; if (f) void shell.openPath(f); },
   revealAsset: async (id: string) => { const f = await kern.call('assetFile', [id]) as string; if (f) shell.showItemInFolder(f); },
+  // Ein Doppelklick auf build.bat soll nichts starten. Im Explorer entscheidet es der Mensch selbst
+  openFile: (projectId: string, path: string) => { const f = kern.projectFile(projectId, path); if (f && fs.existsSync(f)) if (isRunnable(f)) shell.showItemInFolder(f); else void shell.openPath(f); },
   revealMeeting: (id: string) => { const dir = meetingDir(id); if (dir) void shell.openPath(dir); },
   recorderOpen: openRecorder,
   recorderClose: () => { onStage = false; recorder.close(); },
@@ -407,12 +411,13 @@ const tells: Methods = {
   revealPath: (p: string) => { if (fs.existsSync(p)) void shell.openPath(fs.statSync(p).isDirectory() ? p : path.dirname(p)); },
   setTheme: (dark: boolean) => { const c = COLORS[dark ? 'nacht' : 'tag']; if (!mac) try { win?.setTitleBarOverlay(overlay(c.ink)); } catch { /* nicht jeder Linux-Desktop */ } win?.setBackgroundColor(c.bg); neu?.relook(); },
 };
-// Aufnehmen kann Werkbank nur unter Windows. Die Oberfläche bietet es anderswo nicht an; käme doch ein Aufruf, legte recorderStart schon einen Ordner an
-if (!windows) for (const k of Object.keys(tells)) if (k.startsWith('recorder')) tells[k] = () => {};
+// Wo Werkbank nicht aufnehmen kann, bietet es die Oberfläche nicht an; käme doch ein Aufruf, legte recorderStart schon einen Ordner an
+if (!records) for (const k of Object.keys(tells)) if (k.startsWith('recorder')) tells[k] = () => {};
 
 /** Dasselbe bei Projekten auf anderen PCs: Den Explorer gibt es dafür nicht, geöffnet wird eine Kopie */
 const far: Methods = {
   openAsset: async (id: string) => { const f = await kern.hub.openable(id); if (f) void shell.openPath(f); },
+  openFile: async (projectId: string, path: string) => { const f = await kern.hub.openableFile(projectId, path); if (f) void shell.openPath(f); },
   revealAsset: () => toast('info', msg('main.farNoExplorer')), revealMeeting: () => toast('info', msg('main.farNoExplorer')),
   linkMeeting: () => { toast('info', msg('main.farNoLink')); return ''; },
 };

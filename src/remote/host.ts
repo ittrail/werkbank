@@ -291,7 +291,7 @@ export class Host {
         case 'GET hallo':
           v.greeted = h['x-protokoll'] === String(PROTOCOL);
           if (!v.met) { v.met = true; this.o.hello?.(v.id, { ...(h['x-rolle'] === 'client' ? { role: 'client' } : {}), same: v.greeted }); this.o.change(); }
-          return answer(s, 200, { protocol: PROTOCOL, version: this.o.version, name: this.o.name(), granted: this.granted(v), system: systemOf(process.platform), can: ['submit', 'verbrauch', 'antworten', 'plan'] });
+          return answer(s, 200, { protocol: PROTOCOL, version: this.o.version, name: this.o.name(), granted: this.granted(v), system: systemOf(process.platform), can: ['submit', 'verbrauch', 'antworten', 'plan', 'agenten', 'dateien'] });
         case 'GET stand': return this.stand(v, s);
         case 'POST ruf': return answer(s, 200, { v: await this.call(v, s, rest[0]) }, v.purse);
         case 'POST eingabe': return this.input(v, s, h);

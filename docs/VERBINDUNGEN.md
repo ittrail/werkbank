@@ -61,6 +61,8 @@ noch sich als Gegenstelle ausgeben. Eine gekoppelte Gegenstelle ist nur so weit 
   - Abgelegtes und Aufnahmen müssen auf der Platte in ihrem Ordner der Ablage liegen.
   - Eine Datei außerhalb der Projekte nennt der Verlauf selbst: Ordner auf dem Weg dürfen Verknüpfungen sein, die Datei nicht.
   - Projektordner und Datenordner dürfen selbst Verknüpfungen sein oder auf ein anderes Laufwerk verschoben: Verglichen wird mit dem aufgelösten Ordner.
+  - Beim Ansehen eines Projektordners (`listFiles`, `fileText`, `GET /datei/file/…`) gilt die strenge Regel von `folders`, auch mit „alle Projekte“: Der Weg muss im Ordner des genannten Projekts liegen und auf der Platte
+    dort bleiben, auch ein anderes freigegebenes Projekt ist kein Ausweg. In der Liste steht eine Verknüpfung nach draußen nur mit ihrem Namen, als Datei ohne Größe und Datum. Ordner nicht freigegebener Projekte darunter fehlen.
   - Laufwerke, die ihren echten Pfad nicht nennen (RAM, Cloud), zählen, wie sie dastehen.
   - Geöffnet wird erst, geprüft wird der offene Griff: Wer eine Datei dazwischen gegen eine Verknüpfung tauscht, bekommt nichts.
   - Führt ein gesperrtes Projekt über ein Laufwerk oder eine Verknüpfung in einen freigegebenen Ordner (etwa `Z:\` auf `C:\Daten\Geheim`), gilt die Sperre auch unter dem anderen Namen. Wohin die
@@ -170,7 +172,7 @@ Hat ein alter Proxy eine Trennung angenommen, bleibt sie auch nach seinem Update
 | `POST /ruf/openSession` | weckt eine Sitzung, auf Wunsch mit einer Nachricht (unten) |
 | `POST /eingabe` | Dauerstrom aufwärts für `write`, `resize`, `viewing`: Reihenfolge bleibt erhalten. Zurück kommt `{a:n}`, manchmal mit `no` oder `q` (unten) |
 | `GET /terminal/<id>` | erst der bisherige Inhalt, dann laufend; Zeilen `{n}` oder `{w}`, `{v}`, dann `{d}`, `{s:[spalten,zeilen]}` oder `{q}`, am Ende `{e}` (unten) |
-| `GET /datei/<art>/<id>[/<pfad>]` | Dateien mit `Range` |
+| `GET /datei/<art>/<id>[/<pfad>]` | Dateien mit `Range`. Arten: `asset`, `thumb`, `meeting` (mit Pfad in der Aufnahme) und `file` (Projekt und voller Pfad, braucht „arbeiten“, unten) |
 | `PUT /ablage` | Datei hochladen, Antwort ist der Pfad drüben |
 | `POST /tcp/<port>` | Tunnel zu einer Web-App; nur Ports, die im freigegebenen Stand als App stehen |
 
@@ -187,7 +189,16 @@ Das ist eine Ergänzung, die Protokollnummer bleibt 1; eine ältere Werkbank üb
 Vor dieser Ergänzung gab es Werkbank nur für Windows. Der Client merkt es sich (`PeerRecord.system`) und nennt es auch offline (`PeerInfo.system`). Terminals brauchen es:
 Hinter ConPTY schickt Windows den Schirm nach einer neuen Größe selbst noch einmal, unter Linux und macOS ordnet ihn das Terminal. Die Protokollnummer bleibt 1.
 
-`can` ist eine Liste von Wörtern für das, was dieser Host über den Anfang hinaus beherrscht. Bisher gibt es `submit`, `verbrauch` (`POST /ruf/usage` und Konten im Stand, siehe `docs/VERBRAUCH.md`), `antworten` (`POST /ruf/searchAnswers`, siehe `docs/SUCHE.md`) und `plan` (`plans` im Stand, `limit` je Sitzung und die Aufrufe dazu, siehe `docs/ZEITPLAN.md`). Fehlt sie oder ist es keine Liste, gilt sie als leer; unbekannte Wörter überliest der Client.
+`can` ist eine Liste von Wörtern für das, was dieser Host über den Anfang hinaus beherrscht. Bisher gibt es `submit`, `verbrauch` (`POST /ruf/usage` und Konten im Stand, siehe `docs/VERBRAUCH.md`), `antworten` (`POST /ruf/searchAnswers`, siehe `docs/SUCHE.md`) und `plan` (`plans` im Stand, `limit` je Sitzung und die Aufrufe dazu, siehe `docs/ZEITPLAN.md`), dazu `agenten` und `dateien` (beide unten). Fehlt sie oder ist es keine Liste, gilt sie als leer; unbekannte Wörter überliest der Client.
+
+**Subagents und Assets im Verlauf:** Mit `agenten` nennt `POST /ruf/history` je Antwort `agents` und `assets` und am Ende `now`, und es gibt `POST /ruf/agentHistory` mit `[<Sitzung>, <Subagent>, <before>]`. Beides braucht „ansehen“.
+Die Kennung eines Subagents gilt nur zusammen mit seiner Sitzung. Sie darf nur aus Buchstaben, Ziffern, `_` und `-` bestehen, und die Datei muss auch auf der Platte im Ordner dieser Sitzung liegen. In `assets` stehen nur Kennungen, die die Gegenstelle auch im Stand sieht.
+Wer die Zusätze nicht kennt, überliest sie. Ohne das Wort fehlt der Aufruf drüben, und im Verlauf stehen weder Subagents noch Assets.
+
+**Ordner eines Projekts:** Mit `dateien` gibt es `POST /ruf/listFiles` mit `[<Projekt>, <Ordner>]` (`''` = Hauptordner), `POST /ruf/fileText` mit `[<Projekt>, <Pfad>]` (höchstens die ersten 1,5 MB) und `GET /datei/file/<Projekt>/<Pfad>`, Projekt und Pfad je als ein kodiertes Stück.
+Alles drei braucht „arbeiten“, denn dort liegt auch, was kein Fund ist, etwa Zugangsdaten in `.env`. Nur zum Ansehen: Umbenennen, Löschen und Schreiben gibt es nicht.
+Eine Absage auf `listFiles` ist beim Client eine leere Liste ohne Meldung, denn die Oberfläche fragt im Takt. `fileText` wirft, sonst sähe die Datei leer aus. „Öffnen“ holt eine Kopie wie bei Assets, und nie etwas, das sich ausführen lässt.
+HTML und PDF zeigt `localUrl` (`wb://file/<Projekt>/<Pfad>`) im abgeschotteten Rahmen, wie bei Assets. Über `wb://` selbst kommt HTML nur als Text.
 
 **Auftrag abschicken:** `POST /ruf/submit` mit `[<Terminal>, <Text>]`, wenn `can` das Wort `submit` enthält; sonst bleibt es beim Tippen über `write`.
 Wer Text und Enter selbst tippt, sieht den Stand des Hosts verzögert. Geht in diesem Augenblick eine Freigabe auf, kann das Enter „1. Ja“ bestätigen, und Claude führt etwas aus, dem niemand zugestimmt hat. Nur der Host kann unmittelbar davor nachsehen.

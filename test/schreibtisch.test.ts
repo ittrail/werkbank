@@ -32,7 +32,7 @@ test('Titelleiste: unter Windows wie bis 1.2.1, am Mac die Ampel links, unter Li
 test('Menüleiste: jeder Befehl genau einmal, mit der Taste, die auch der Hauptprozess erkennt', () => {
   const ran: string[] = [], all = rows(menuTemplate((n) => ran.push(n), () => ran.push('zu')));
   for (const x of all) x.click?.(undefined as never, undefined, undefined as never);
-  assert.deepEqual([...ran].sort(), ['bigger', 'closeTab', 'find', 'home', 'jump', 'keys', 'new', 'next', 'nextTab', 'normal', 'pane', 'prevTab', 'reopen', 'settings', 'sidebar', 'smaller', 'split', 'zu']);
+  assert.deepEqual([...ran].sort(), ['bigger', 'closeTab', 'find', 'home', 'jump', 'keys', 'new', 'next', 'nextTab', 'normal', 'pane', 'prevTab', 'reopen', 'settings', 'sidebar', 'smaller', 'split', 'view', 'zu']);
   for (const x of all.filter((x) => x.accelerator)) {
     const parts = x.accelerator!.split('+'), key = parts.at(-1)!; ran.length = 0; x.click!(undefined as never, undefined, undefined as never);
     assert.equal(shortcutFor({ key: { Plus: '+' }[key] ?? key, code: '', control: parts.includes('Control'), shift: parts.includes('Shift'), alt: parts.includes('Alt'), meta: parts.includes('Command') }, 'darwin'), ran[0], x.accelerator);

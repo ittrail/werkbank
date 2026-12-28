@@ -1,0 +1,22 @@
+/* 3D-Ansicht und Vorschaubild. --modell ist die Farbe von Teilen ohne eigene */
+:root { --modell: #8FA294; }
+:root[data-theme="nacht"] { --modell: #A8B4AB; }
+.model { container-type: inline-size; position: relative; flex: 1; min-height: 220px; min-width: 0; display: flex; flex-direction: column; justify-content: center; background: var(--tisch2); overflow: hidden; }
+.model canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.model canvas:active { cursor: grabbing; }
+.model canvas:focus-visible { outline-offset: -3px; }
+.model-wait { text-align: center; }
+.model > .empty { align-self: center; max-width: 100%; min-width: 0; padding-inline: 16px; overflow-wrap: anywhere; }
+.model > .empty .btn { max-width: 100%; white-space: normal; height: auto; }
+@container (max-width: 420px) { .model-info span { display: none; } }
+.model-info { position: absolute; left: 14px; top: 10px; display: flex; flex-direction: column; gap: 2px; max-width: calc(100% - 28px); user-select: none; font-variant-numeric: tabular-nums; }
+.model-info span { color: var(--ink2); font-size: 12.5px; }
+.model-views { position: absolute; left: 14px; bottom: 14px; right: 14px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; }
+.model-views .btn { pointer-events: auto; }
+/* Vorschaubild: dieselbe Fläche wie bei Bildern */
+.sheet .model-thumb, .model-thumb { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; border-radius: 4px; background: var(--tisch3); color: var(--ink2); }
+.sheet .model-thumb { box-shadow: 0 1px 3px rgb(0 0 0 / .4); }
+.sheet button:hover .model-thumb { box-shadow: 0 0 0 3px var(--gruen); }
+.model-thumb img { width: 100%; height: 100%; object-fit: contain; box-shadow: none; }
+.sheet .model-thumb img { box-shadow: none; background: none; }
+.cell-link .model-thumb { width: 40px; flex: none; }

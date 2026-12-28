@@ -60,7 +60,7 @@ für Linux sind nicht signiert, vergleich sie darum mit den Prüfsummen beim Rel
 **Die Fassungen für macOS und Linux sind neu.** Die für Intel-Chips haben wir nur auf einem Mac mit Apple-Chip geprüft,
 über Rosetta, noch nicht auf einem echten Intel-Mac. Unter Linux haben wir Werkbank mit Fenster in Ubuntu 24.04
 unter Windows (WSL) geprüft, noch nicht auf einem echten Desktop wie GNOME oder KDE. Geht dort etwas nicht, [sag es uns](https://github.com/ittrail/werkbank/issues) bitte.
-Besprechungen aufnehmen geht bisher nur unter Windows.
+Besprechungen aufnehmen geht unter Windows. Unter Linux geht es nur mit X11 und ohne den Ton der Gegenseite, am Mac noch nicht.
 
 Für einen Rechner ohne Bildschirm nimm den [Dienst ohne Fenster](https://github.com/ittrail/werkbank-headless).
 
@@ -70,17 +70,29 @@ Für einen Rechner ohne Bildschirm nimm den [Dienst ohne Fenster](https://github
 |---|---|
 | Braucht dich | Sitzungen, die auf Antwort oder Freigabe warten oder fertig und noch nicht angesehen sind |
 | Agents | Alle Claude-Sitzungen des Projekts, auch die in anderen Terminals, mit Zeichen und Namen des Terminal-Tabs |
-| Assets | Was du eingefügt oder abgelegt hast und was Claude im Projekt erzeugt hat |
+| Assets | Was du eingefügt oder abgelegt hast und was Claude und seine Subagents im Projekt erzeugt haben. Auch 3D-Modelle (STL, 3MF, GLB, OBJ) gehen hier auf |
+| Dateien | Der Ordner des Projekts, nur zum Ansehen |
 | Laufende Apps | Webserver, die aus dem Projektordner laufen, mit Browseransicht |
 | Zeitpläne | Aufträge, die von selbst starten: einmal, täglich oder an bestimmten Tagen |
 | Sitebin | Seiten, die aus dem Projekt auf [Sitebin](https://github.com/ittrail/sitebin.io) veröffentlicht sind, samt View-Passwort (mit deinem Konto am Rechner verschlüsselt) |
 | Links | Adressen aus den Sitzungen; wichtige mit Stern merken |
 | Ansprechpartner | Von Hand gepflegt |
-| Meetings | Aufnahmen mit Ton, Bildschirmbereichen, Screenshots und wichtigen Stellen, auch ganz ohne Ton. Aufnehmen geht nur unter Windows |
+| Meetings | Aufnahmen mit Ton, Bildschirmbereichen, Screenshots und wichtigen Stellen, auch ganz ohne Ton. Aufnehmen geht unter Windows und unter Linux mit X11 |
 
 Alle Tasten zeigt `F1`. Die wichtigsten: `Strg+Leertaste` springt überallhin, auch über einen Satz, den du oder Claude einmal
 geschrieben hat, `Strg+Umschalt+Leertaste` zur nächsten Sitzung, die dich braucht. Am Mac sind es `⌘K` und `⇧⌘K`. Aus jeder
 Liste kannst du ziehen: an den Rand öffnet daneben, auf einen Agent legt den Hinweis in dessen Eingabe.
+
+## Terminal oder Verlauf
+
+Eine laufende Sitzung beginnt mit ihrem Terminal, genau so, wie Claude Code es zeichnet. Oben in der Sitzung oder mit
+`Strg+Umschalt+L` (am Mac `⌘L`) wechselst du zum Verlauf und führst das Gespräch dort weiter:
+
+- Deine Nachrichten, Claudes Antworten und die Dateien dazu stehen untereinander. Bilder, 3D-Modelle, Ton und Video sind
+  gleich zu sehen.
+- Subagents sind zugeklappte Zeilen. Aufgeklappt zeigen sie, was sie getan haben.
+- Arbeitet Claude gerade, wartet deine Nachricht, bis sie dran ist. Fragen von Claude beantwortest du im Terminal, dein
+  Entwurf bleibt stehen.
 
 ## Limits, Verbrauch und Zeitpläne
 
@@ -105,9 +117,9 @@ Liste kannst du ziehen: an den Rand öffnet daneben, auf einen Agent legt den Hi
 - **Am Mac** arbeiten Agents weiter, wenn du das Fenster schließt. Das Dock-Symbol holt es zurück, `⌘Q` beendet Werkbank.
 - **Nach Absturz oder Neustart des PCs** zeigt die Tafel, welche Sitzungen offen waren und welche mitten in der Arbeit waren.
 - **Sitzungen in anderen Terminals** kannst du mitlesen. „Hierher holen“ beendet sie dort und setzt sie hier fort.
-- **Zwei Recorder:** In den Einstellungen kannst du einen neuen wählen. Er speichert den Ton als M4A und schreibt auf Wunsch eine
+- **Zwei Recorder:** Unter Windows kannst du in den Einstellungen einen neuen wählen, unter Linux gibt es nur diesen. Er speichert den Ton als M4A und schreibt auf Wunsch eine
   Zeitachse mit Klicks und Fehlern aus dem Browser der Werkbank. Weil ihn noch kaum jemand benutzt hat, bleibt der bisherige
-  voreingestellt.
+  unter Windows voreingestellt.
 - **Bildschirmvideos** des bisherigen Recorders schreibt der H.264-Encoder, den Windows mitbringt. Windows N fehlt er, bis du unter „Optionale Features“ das
   „Media Feature Pack“ hinzufügst; bis dahin nimmt Werkbank nur Ton und Screenshots auf und sagt das. Bereiche über 4096 × 2304
   Pixel (etwa zwei 4K-Bildschirme) werden verkleinert, der Maßstab steht in der Datei neben dem Video.

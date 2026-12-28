@@ -1,7 +1,7 @@
 // Praxistest in der echten App, außerhalb des Bildschirms und mit eigenem Datenordner.
-// Aufruf: node test/e2e.mjs [Datenordner] [--claude] oder nur einen Teil: --holen (dreimal aus fremden Terminals), --beenden, --aufnahme
+// Aufruf: node test/e2e.mjs [Datenordner] [--claude] oder nur einen Teil: --holen (dreimal aus fremden Terminals), --beenden, --aufnahme, --neuladen, --gespraech (gespieltes Claude in einem eigenen Benutzerordner, berührt nichts Echtes)
 // Claude-Daten werden nur gelesen. Mit --claude startet zusätzlich eine echte Sitzung (Haiku) in diesem Projekt; sie bleibt danach im Verlauf stehen.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -21,7 +21,10 @@ const ROOT = path.resolve(import.meta.dirname, '..'), WB = ROOT.toLowerCase(), P
 let bad = 0;
 const t0 = Date.now(), ok = (name, v, extra = '') => { if (!v) bad++; console.log(`${v ? 'OK   ' : 'FEHLT'} ${((Date.now() - t0) / 1000).toFixed(1).padStart(6)} s  ${name}${extra ? '  ' + extra : ''}`); };
 
-let { app, page, log, wb, state } = await startApp(data);
+// Das Gespräch läuft mit einem gespielten Claude. Sein Benutzerordner liegt hier und nicht im Temp-Ordner, denn Sitzungen von dort zählt Werkbank nicht
+const WIN = process.platform === 'win32', HOME = path.join(ROOT, 'test/ausgabe/gespraech-heim'), played = args.includes('--gespraech') ? stage() : undefined;
+if (args.includes('--neuladen')) fs.mkdirSync(HOME, { recursive: true });
+let { app, page, log, wb, state } = await startApp(data, (played || args.includes('--neuladen')) && { HOME, USERPROFILE: HOME, WERKBANK_LANG: 'de', ...(!WIN && { XDG_CONFIG_HOME: path.join(HOME, '.config'), XDG_DATA_HOME: path.join(HOME, '.local/share'), XDG_CACHE_HOME: path.join(HOME, '.cache'), PULSE_SERVER: 'unix:/gibt/es/nicht', CFFIXED_USER_HOME: HOME }) });
 let wait = (fn, arg, ms = 60_000) => page.waitForFunction(fn, arg, { timeout: ms }).then(() => true, () => false);
 // Kürzel fängt der Hauptprozess ab; diese Tasten nehmen deshalb denselben Weg wie echte
 const keys = (keyCode, ...modifiers) => app.evaluate(({ BrowserWindow }, e) => { const w = BrowserWindow.getAllWindows()[0].webContents; w.sendInputEvent({ type: 'keyDown', ...e }); w.sendInputEvent({ type: 'keyUp', ...e }); }, { keyCode, modifiers });
@@ -31,6 +34,8 @@ const made = [], clear = () => { for (const d of own ? made : [data]) fs.rmSync(
 try {
   if (args.includes('--beenden')) { await askBeforeQuit(); await app.close(); await quitWhileWorking(); process.exit(bad ? 1 : 0); }
   if (args.includes('--holen')) { for (let i = 0; i < 3; i++) { await takeOver(); await closeAll(); } await app.close(); process.exit(bad ? 1 : 0); }
+  if (played) { await talk(played).catch((e) => ok('Ablauf abgebrochen', false, e.message.split('\n')[0])); await page.evaluate(async () => { for (const x of await window.werkbank.terms()) window.werkbank.closeTerm(x.ptyId ?? x.id); }).catch(() => {}); await page.waitForTimeout(500); await app.close(); clear(); fs.rmSync(HOME, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); console.log(bad ? `${bad} Fehler` : 'Gespräch: alles in Ordnung'); process.exit(bad ? 1 : 0); }
+  if (args.includes('--neuladen')) { if (WIN) console.log('Nur unter macOS und Linux: Die Konsole von Windows malt den Schirm nach jedem Laden selbst neu'); else await reloads(); await app.close(); clear(); fs.rmSync(HOME, { recursive: true, force: true }); process.exit(bad ? 1 : 0); }
   if (args.includes('--aufnahme')) { await page.evaluate((root) => window.werkbank.createProject({ name: '', root }), ROOT); await wait((id) => window.__werkbank.state().projects.some((p) => p.id === id), WB); await record(); await recordNew(); await app.close(); clear(); process.exit(bad ? 1 : 0); }
   ok('Sitzungen und Projekte gelesen', await wait(() => window.__werkbank.state().sessions.length > 0 && window.__werkbank.state().projects.length > 0), await state((s) => `${s.sessions.length} Sitzungen, ${s.projects.length} Projekte`));
   ok('Verläufe ausgewertet', await wait(() => window.__werkbank.state().indexing >= 1, null, 400_000), await state((s) => `${s.assets.length} Assets, ${s.links.length} Links, ${s.sitebin.length} Sitebin-Seiten`));
@@ -153,7 +158,7 @@ try {
   ok('Suche in Antworten', shown, `${await page.locator('.palette .quote').count()} Treffer, ${Date.now() - t1} ms`);
   if (shown) {
     await page.locator('.palette .quote').nth(2).click();
-    ok('Der Treffer öffnet die Stelle, hervorgehoben und im Bild', await wait(() => { const b = document.querySelector('.reader-scroll')?.getBoundingClientRect(), r = [...(CSS.highlights.get('fund') ?? [])]; return !!document.querySelector('.spot-row') && r.some((x) => { const y = x.getBoundingClientRect(); return y.top >= b.top && y.bottom <= b.bottom; }); }, null, 15_000));
+    ok('Der Treffer öffnet die Stelle, hervorgehoben und im Bild', await wait(() => !!document.querySelector('.spot-row') && [...(CSS.highlights.get('fund') ?? [])].some((x) => { const y = x.getBoundingClientRect(), b = x.startContainer.parentElement?.closest('.reader-scroll')?.getBoundingClientRect(); return !!b && y.height > 0 && y.top >= b.top && y.bottom <= b.bottom; }), null, 15_000));
     // Hat die Sitzung ein Terminal, führt der Knopf dorthin, sonst ans Ende des Verlaufs
     const place = () => page.evaluate(() => { const p = window.__werkbank.dock().activePanel, e = p?.view?.content?.element?.querySelector('.reader-scroll') ?? [...document.querySelectorAll('.reader-scroll')].find((x) => x.checkVisibility()); return { tab: p?.id.slice(0, 2), stelle: !!document.querySelector('.spot-row'), rest: e ? Math.round(e.scrollHeight - e.scrollTop - e.clientHeight) : null, teile: e?.querySelectorAll('.turn').length ?? 0, terminal: !!document.querySelector('.term .xterm') }; });
     await page.locator('.spot-row .btn').click(); let at; for (let n = 0; n < 100; n++) { at = await place(); if (!at.stelle && at.teile > 0 && Math.abs(at.rest) < 6) break; await page.waitForTimeout(100); }
@@ -359,4 +364,112 @@ async function claude() {
   await page.evaluate((p) => window.werkbank.write(p, 'Stelle mir mit dem Werkzeug AskUserQuestion genau eine Frage mit zwei Antworten: Kaffee oder Tee?'), ptyId); await page.waitForTimeout(500); await page.evaluate((p) => window.werkbank.write(p, '\r'), ptyId);
   ok('Rückfrage erscheint unter „Braucht dich“', await wait((id) => window.__werkbank.state().sessions.find((s) => s.id === id)?.attention?.reason === 'waiting' && !!document.querySelector('.sidebar .needs'), id, 180_000));
   await page.evaluate((id) => window.werkbank.park([id]), id); await status(id, 'aus', 15_000);
+}
+
+/** Baut Benutzerordner, Verlauf und das gespielte Claude: Es reiht Aufträge ein, schreibt sie mit verändertem Leerraum in den Verlauf, antwortet, und was bei ihm ankam, steht in gelesen.jsonl */
+function stage() {
+  const id = '12121212-3434-4565-8787-909090909090', claude = path.join(HOME, '.claude'), work = path.join(HOME, 'Projekte', 'Leitstand'), at = Date.now() - 3_600_000, js = path.join(HOME, 'claude.mjs'), exe = path.join(HOME, WIN ? 'claude.cmd' : 'claude'), read = path.join(HOME, 'gelesen.jsonl');
+  fs.rmSync(HOME, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); delete process.env.CLAUDE_CONFIG_DIR;
+  for (const d of [work, path.join(claude, 'sessions'), path.join(claude, 'projects', 'gespielt')]) fs.mkdirSync(d, { recursive: true });
+  const line = (type, text) => JSON.stringify({ parentUuid: null, cwd: work, sessionId: id, type, message: { role: type, content: [{ type: 'text', text }] }, timestamp: new Date(at).toISOString() }) + '\n';
+  fs.writeFileSync(path.join(claude, 'projects', 'gespielt', `${id}.jsonl`), line('user', 'Leg die Liste an') + line('assistant', 'Die Liste liegt bereit.'));
+  fs.writeFileSync(path.join(claude, 'history.jsonl'), JSON.stringify({ sessionId: id, display: 'Leg die Liste an', timestamp: at, project: work }) + '\n');
+  fs.writeFileSync(js, `import fs from 'node:fs';
+const a = process.argv.slice(2), id = a[1], live = ${JSON.stringify(path.join(claude, 'sessions'))} + '/' + process.pid + '.json', file = ${JSON.stringify(path.join(claude, 'projects', 'gespielt'))} + '/' + id + '.jsonl', startedAt = Date.now(), queue = [];
+let status = '', field = '', works = false;
+const says = (s) => { status = s; fs.writeFileSync(live, JSON.stringify({ pid: process.pid, sessionId: id, cwd: process.cwd(), status: s, startedAt, statusUpdatedAt: Date.now() })); };
+const row = (o, to = file) => fs.appendFileSync(to, JSON.stringify({ parentUuid: null, cwd: process.cwd(), sessionId: id, ...o, timestamp: new Date().toISOString() }) + '\\n'), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const said = (content, end = null) => ({ type: 'assistant', message: { role: 'assistant', model: 'claude-sonnet-5-6', content: [content], stop_reason: end } }), gave = (id, toolUseResult) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'x' }] }, toolUseResult });
+const line = (type, text) => row(type === 'user' ? { type, message: { role: type, content: [{ type: 'text', text }] } } : said({ type: 'text', text }, 'end_turn'));
+/** Ein Subagent, der eine Weile arbeitet, und danach ein Bild */
+async function crew() {
+  const dir = file.replace(/\\.jsonl$/, '/subagents'), its = dir + '/agent-z1.jsonl', side = { isSidechain: true, agentId: 'z1' }, image = process.cwd() + '/Skizze.png'; fs.mkdirSync(dir, { recursive: true });
+  row(said({ type: 'tool_use', id: 't1', name: 'Agent', input: { description: 'Zählt die Schrauben', subagent_type: 'Explore', prompt: 'Zähl alle Schrauben' } })); fs.writeFileSync(dir + '/agent-z1.meta.json', JSON.stringify({ toolUseId: 't1', agentType: 'Explore', description: 'Zählt die Schrauben' }));
+  row({ type: 'user', message: { role: 'user', content: 'Zähl alle Schrauben' }, ...side }, its); row({ ...said({ type: 'tool_use', id: 'w1', name: 'Read', input: {} }), ...side }, its); await wait(5000);
+  row({ ...said({ type: 'text', text: 'Zwölf Schrauben' }, 'end_turn'), ...side }, its); await wait(4000); row(gave('t1', { agentId: 'z1', status: 'completed', totalToolUseCount: 1 }));
+  row(said({ type: 'tool_use', id: 't2', name: 'Write', input: { file_path: image, content: 'x' } })); fs.copyFileSync(${JSON.stringify(path.join(ROOT, 'assets/werkbank.png'))}, image); row(gave('t2', { type: 'create', filePath: image }));
+}
+const take = (x) => { fs.appendFileSync(${JSON.stringify(read)}, JSON.stringify(x) + '\\n'); queue.push(x); void work(); };
+async function work() {
+  if (works) return; works = true;
+  for (let x; (x = queue.shift()); ) { says('busy'); await new Promise((r) => setTimeout(r, 700)); line('user', x.replace(/[ ]+/g, ' ') + ' '); if (x.startsWith('Schick')) await crew(); await new Promise((r) => setTimeout(r, 1200)); line('assistant', 'Erledigt: ' + x); if (x.startsWith('Frag')) return says('waiting'); }
+  works = false; says('idle');
+}
+process.stdin.setRawMode(true); process.stdout.write('\\x1b[?2004hGespieltes Claude\\r\\n> ');
+process.stdin.on('data', (d) => {
+  if (status === 'waiting') { if (String(d).includes('1')) { works = false; field = ''; void work(); } return; }
+  field = (field + d).replace(/\\x1b\\[20[01]~/g, ''); const l = field.split('\\r'); field = l.pop(); for (const x of l) if (x.trim()) take(x);
+  if (field.includes('Dialog')) says('waiting');
+});
+const first = a.indexOf('--resume') === 0 && a.length > 2 && !a.at(-1).startsWith('-') && a.at(-2) !== '--settings' ? a.at(-1) : ''; if (first) take(first); else says('idle');`);
+  if (WIN) fs.writeFileSync(exe, `@"${process.execPath}" "${js}" %*\r\n`); else fs.writeFileSync(exe, `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`, { mode: 0o755 });
+  // Ohne Schlüsselbund im gespielten Benutzerordner fragte macOS mit einem Fenster danach
+  if (process.platform === 'darwin') { const bund = path.join(HOME, 'bau.keychain-db'), security = (...a) => execFileSync('security', a, { env: { ...process.env, HOME, CFFIXED_USER_HOME: HOME }, stdio: 'pipe' }); fs.mkdirSync(path.join(HOME, 'Library/Preferences'), { recursive: true }); security('create-keychain', '-p', 'probe', bund); security('set-keychain-settings', bund); security('unlock-keychain', '-p', 'probe', bund); security('list-keychains', '-d', 'user', '-s', bund); security('default-keychain', '-d', 'user', '-s', bund); }
+  return { id, exe, read: () => { try { return fs.readFileSync(read, 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } } };
+}
+
+/** Umschalten, an eine laufende Sitzung schicken, zwei gleiche, die offene Frage und der nur eingefügte Text, durch alle Schichten bis in das Terminal */
+async function talk({ id, exe, read }) {
+  const view = () => process.platform === 'darwin' ? keys('L', 'meta') : keys('L', 'control', 'shift');
+  await page.evaluate((claudePath) => window.werkbank.saveSettings({ claudePath, claudeArgs: '' }), exe);
+  if (!await wait((exe) => window.__werkbank.state().settings.claudePath === exe, exe, 5000)) { ok('Gespieltes Claude eingestellt', false); return; } // sonst startete das echte
+  ok('Nur die gespielte Sitzung ist da', await wait((id) => window.__werkbank.state().sessions.some((s) => s.id === id), id, 30_000) && await state((s) => s.sessions.length === 1));
+  const box = page.locator('.composer textarea'), live = () => state((s, id) => { const x = s.sessions.find((x) => x.id === id); return { status: x?.live?.status, pid: x?.live?.pid, ptyId: x?.ptyId }; }, id), is = (st, ms = 15_000) => wait(([id, st]) => window.__werkbank.state().sessions.find((s) => s.id === id)?.live?.status === st, [id, st], ms);
+  const waits = () => page.locator('.waits').count(), gone = () => wait(() => !document.querySelector('.waits'), null, 20_000), yours = (x) => page.locator('.reader-col > .turn.you').evaluateAll((l, x) => l.filter((e) => e.textContent.replace(/\s/g, '').includes(x)).length, x);
+  const reading = () => wait(() => !!document.querySelector('.composer textarea') && !document.querySelector('.session-pane .term'), null, 5000), term = () => wait(() => !!document.querySelector('.session-pane .term .xterm') && !document.querySelector('.reader'), null, 8000);
+  await wb('openSession', id); await box.fill('Guten Morgen'); await page.keyboard.press('Enter');
+  ok('Geweckt mit einer Nachricht, sie kommt einmal an', await is('idle', 40_000) && read().join('|') === 'Guten Morgen', JSON.stringify(read()));
+  ok('Zuerst das Terminal', await term());
+  await view(); ok('Die Taste zeigt den Verlauf', await reading()); await view(); ok('… und wieder das Terminal', await term());
+  await page.locator('.view-seg button').last().click(); ok('Der Knopf im Kopf ebenso', await reading());
+  ok('Nichts wartet mehr, die Antwort steht da', await gone() && await wait(() => /Erledigt: Guten Morgen/.test(document.querySelector('.reader')?.textContent ?? ''), null, 10_000) && await yours('GutenMorgen') === 1);
+
+  const same = 'Zähl  die Schrauben\nund die Muttern'; for (let i = 0; i < 2; i++) { await box.fill(same); await page.keyboard.press('Enter'); }
+  ok('Zwei gleiche warten, das Feld ist leer', await waits() === 2 && await box.inputValue() === ''); ok('Claude arbeitet daran', await is('busy'));
+  ok('Beide stehen im Verlauf, keine wartet mehr', await gone() && await yours('ZähldieSchraubenunddieMuttern') === 2, `${await yours('ZähldieSchraubenunddieMuttern')} im Verlauf`);
+  ok('Angekommen sind genau zwei', read().length === 3 && read().slice(1).every((x) => x.replace(/\s+/g, ' ') === same.replace(/\s+/g, ' ')), JSON.stringify(read())); await is('idle');
+
+  await box.fill('Frag mich etwas'); await page.keyboard.press('Enter'); ok('Eine offene Frage zeigt sich über dem Eingabefeld', await is('waiting') && await wait(() => !!document.querySelector('.asks'), null, 5000)); await gone();
+  await box.fill('Nimm das zweite'); await page.keyboard.press('Enter'); await page.waitForTimeout(800); ok('Dann geht nichts hinaus, der Entwurf bleibt', read().length === 4 && await box.inputValue() === 'Nimm das zweite' && await waits() === 0);
+  const { ptyId } = await live(), no = await page.evaluate((id) => window.werkbank.submit(id, 'x').then(() => '', (e) => e.message), ptyId); ok('Auch der Kern lehnt ab', /remote\.errAsks/.test(no), no);
+  await page.locator('.asks .btn').click(); ok('Der Hinweis führt ins Terminal', await term()); await page.waitForTimeout(300); await page.keyboard.type('1'); ok('Dort beantwortet', await is('idle'));
+  await view(); await reading(); ok('Der Entwurf wartet noch', await box.inputValue() === 'Nimm das zweite'); await page.keyboard.press('Enter'); ok('… und geht jetzt hinaus', await wait(() => /Erledigt: Nimm das zweite/.test(document.querySelector('.reader')?.textContent ?? ''), null, 15_000) && read().length === 5); await is('idle');
+
+  // Ein Subagent und ein Bild, das der Index erst findet, wenn die Antwort schon dasteht
+  {
+    const agent = page.locator('.agent-row'), thread = () => page.locator('.agent-thread').textContent().catch(() => ''); await box.fill('Schick jemanden los'); await page.keyboard.press('Enter');
+    ok('Ein Subagent arbeitet: zugeklappte Zeile mit Titel', await wait(() => /Zählt die Schrauben.*läuft/.test(document.querySelector('.now .agent-row')?.textContent ?? ''), null, 15_000) && await agent.getAttribute('aria-expanded') === 'false', await agent.allTextContents().then((l) => l.join(' | ')));
+    await agent.click(); ok('Aufgeklappt: sein Auftrag, zugeklappt', await wait(() => !!document.querySelector('.agent-thread .brief button[aria-expanded=false]'), null, 5000));
+    ok('Seine Antwort kommt nach, während er offen ist', await wait(() => /Zwölf Schrauben/.test(document.querySelector('.now .agent-thread')?.textContent ?? ''), null, 12_000), await thread());
+    ok('Danach steht er an der Antwort, fertig und noch offen', await wait(() => { const x = [...document.querySelectorAll('.reader-col > .turn.claude')].at(-1); return /Erledigt: Schick/.test(x?.textContent ?? '') && /fertig/.test(x.querySelector('.agent-row')?.textContent ?? '') && /Zwölf Schrauben/.test(x.querySelector('.agent-thread')?.textContent ?? '') && x.querySelectorAll('.brief').length === 1; }, null, 20_000), await page.locator('.reader-col > .turn.claude').last().textContent());
+    const sheet = page.locator('.reader-col > .turn.claude').last().locator('.turn-sheet'); ok('Das Bild kommt nach, sobald der Index es kennt', await sheet.waitFor({ timeout: 30_000 }).then(() => true, () => false), await sheet.textContent({ timeout: 1000 }).catch(() => ''));
+    // Es lädt erst, wenn es zu sehen ist: Wer etwas aufgeklappt hat, bleibt dort stehen
+    await sheet.scrollIntoViewIfNeeded({ timeout: 1000 }).catch(() => {}); ok('… und ist zu sehen', await wait(() => { const i = [...document.querySelectorAll('.reader-col > .turn.claude')].at(-1).querySelector('.turn-sheet img'); return i?.complete && i.naturalWidth > 0; }, null, 10_000), await sheet.innerHTML({ timeout: 1000 }).then((h) => h.slice(0, 300), () => ''));
+    await page.locator('.reader-col > .turn.claude').last().locator('.turn-sheet button').click(); ok('Ein Klick öffnet es daneben, der Verlauf bleibt', await wait(() => window.__werkbank.dock().groups.length === 2 && document.querySelector('.reader')?.checkVisibility(), null, 5000)); await is('idle');
+  }
+
+  const had = read().length; await box.fill('Dialog, bitte'); await page.keyboard.press('Enter'); ok('Nur eingefügt: Er steht da und sagt es', await wait(() => /nicht\s+abgeschickt/.test(document.querySelector('.waits.stuck')?.textContent ?? ''), null, 8000) && await box.inputValue() === '', await page.locator('.waits').allTextContents().then((l) => l.join(' | ')));
+  await page.waitForTimeout(1500); ok('… und geht nicht noch einmal hinaus', read().length === had && await waits() === 1);
+  const { pid } = await live(); await page.evaluate((id) => window.werkbank.closeTerm(id), ptyId); ok('Beendet', await wait((id) => !window.__werkbank.state().sessions.find((s) => s.id === id)?.live, id, 20_000));
+  for (let i = 0; i < 50; i++) try { process.kill(pid, 0); await page.waitForTimeout(100); } catch { ok('Kein Prozess bleibt übrig', true); return; }
+  ok('Kein Prozess bleibt übrig', false, `PID ${pid}`);
+}
+
+/** Lädt die Oberfläche neu, während ein Terminal schreibt und das Fenster kaum nachkommt. Danach muss dasselbe dastehen wie in Ruhe geladen: Was die Konsole selbst wiederholt, steht in beiden */
+async function reloads() {
+  await page.evaluate((root) => window.werkbank.createProject({ name: 'Neu laden', root }), ROOT); const mine = (s, r) => s.projects.find((p) => p.root.toLowerCase() === r.toLowerCase())?.id; await page.waitForTimeout(500);
+  const file = path.join(data, 'zaehlen.cjs'); fs.writeFileSync(file, "let i = 0; const n = process.argv[2], t = setInterval(() => { for (let k = 0; k < 4; k++) console.log(`zeile ${n}.${++i}`); if (i >= 600) { clearInterval(t); console.log(`Ende ${n}.`); } }, 8);");
+  await wb('openShell', await state(mine, ROOT), ROOT);
+  const pty = await page.waitForFunction(() => window.__werkbank.dock().activePanel?.params?.ptyId, null, { timeout: 30_000 }).then((h) => h.jsonValue()), all = () => page.evaluate((x) => window.__werkbank.termText(x, true).join('\n').trimEnd(), pty);
+  await page.waitForTimeout(3000);
+  await page.addInitScript(() => { if (!sessionStorage.voll) return; const end = Date.now() + 2500, t = setInterval(() => { if (Date.now() > end) return clearInterval(t); const e = performance.now() + 60; while (performance.now() < e); }, 5); });
+  const load = async (busy, last) => { await page.evaluate((x) => { sessionStorage.voll = x; }, busy ? '1' : ''); await page.reload(); await wait(([x, l]) => window.__werkbank?.termText(x, true).includes(l), [pty, last], 30_000); await page.waitForTimeout(700); return all(); };
+  let bad = 0, first = ''; const rounds = 8;
+  for (let n = 1; n <= rounds; n++) {
+    await page.evaluate(([x, f, k]) => window.werkbank.write(x, `node "${f}" ${k}\r`), [pty, file, n]); await page.waitForTimeout(250);
+    const rush = await load(true, `Ende ${n}.`), calm = await load(false, `Ende ${n}.`);
+    if (rush !== calm) { bad++; const a = rush.split('\n'), b = calm.split('\n'), i = b.findIndex((l, k) => l !== a[k]); first ||= `Zeile ${i} von ${b.length}/${a.length}: ${JSON.stringify(a.slice(i - 1, i + 2))} statt ${JSON.stringify(b.slice(i - 1, i + 2))}`; }
+  }
+  ok('Neu geladen, während ein Terminal schreibt: nichts steht doppelt da, nichts fehlt', !bad, `${bad} von ${rounds} anders ${first}`);
+  await page.evaluate((x) => window.werkbank.closeTerm(x), pty); await page.waitForTimeout(500);
 }

@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startApp } from './app.mjs';
+import { ordner } from './ordner.mjs';
 
 const pictures = path.resolve(process.argv[2] ?? 'bilder-mac'), real = os.homedir(), home = fs.mkdtempSync(path.join(real, '.wb-mac-')); // nicht unter /var/folders: Sitzungen in Temp-Ordnern zeigt Werkbank nicht
 fs.mkdirSync(pictures, { recursive: true });
@@ -60,11 +61,13 @@ try {
   await shot('2-verlauf');
 
   await page.evaluate((r) => window.werkbank.createProject({ name: 'Seilbahn Leitstand', root: r }), root); await wait((r) => window.__werkbank.state().projects.some((p) => p.root === r), root);
+  await ordner({ page, state, wait, ok, shot }, root);
   await wb('openShell', await state((x, r) => x.projects.find((p) => p.root === r)?.id, root), root);
   const pty = await page.waitForFunction(() => window.__werkbank.dock().activePanel?.params?.ptyId, null, { timeout: 15_000 }).then((h) => h.jsonValue(), () => ''); ok('Eine Eingabezeile geht auf', !!pty, pty);
   if (pty) {
     await sleep(1500); const text = async () => (await wb('termText', pty)).join('\n'), type = async (x) => { await page.evaluate(([id, d]) => window.werkbank.write(id, d), [pty, x]); await sleep(900); return text(); };
-    const said = await type('echo "WO=$(basename $(pwd))"; which node claude; echo "ZEICHEN=äöü€"\r');
+    // Beim ersten Start übersetzt Rosetta die Shell, da dauert es länger als die Pause in type
+    let said = await type('echo "WO=$(basename $(pwd))"; which node claude; echo "ZEICHEN=äöü€"\r'); for (let i = 0; i < 40 && !said.includes('\nZEICHEN='); i++) { await sleep(250); said = await text(); }
     ok('Sie steht im Projektordner und kennt die Programme', said.includes('WO=seilbahn-leitstand') && /\/node$/m.test(said) && /\/claude$/m.test(said)); ok('Umlaute kommen an', said.includes('\nZEICHEN=äöü€'));
     // Einfügen kommt am Mac als Ereignis von ⌘V und aus der Menüleiste. Genau einmal, und nie aus der Zwischenablage des Nutzers
     await main(({ clipboard }) => { Object.assign(clipboard, { readText: async () => 'einmal-eingefügt ', has: async () => false, read: async () => [], writeText: async (x) => { globalThis.copied = x; } }); });

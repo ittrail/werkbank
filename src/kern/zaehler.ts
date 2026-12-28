@@ -1,17 +1,23 @@
 /**
  * Hintergrund-Thread: zählt Tokens. Liest „usage“ aus allen Verläufen unter ~/.claude/projects (nur lesend), auch aus denen der Agents, und hält Summen je Stunde, Sitzung und Modell.
  * Getrennt vom Index, damit keiner den anderen neu aufbaut. Die Summen bleiben, auch wenn Claude Code einen Verlauf löscht. Siehe docs/VERBRAUCH.md.
+ * Nebenbei merkt er sich, welche Ergebnisdateien Agents geschrieben haben: Ihre Verläufe sind zusammen oft über 10 GB groß, und sonst liest sie niemand.
  */
 import { parentPort, workerData } from 'node:worker_threads';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { filePath, isAssetFile, isInternalFile } from '../shared/mining';
 import type { Tokens } from '../shared/types';
 import { replaceFile } from './schreiben';
 import './antworten'; // ein zweiter Thread aus derselben Datei: Welcher es wird, sagt workerData
 
 /** Eine Sitzung samt ihren Agents: Stunde seit 1970 (UTC) → Modell → Summe */
 export interface Count { cwd: string; hours: Record<string, Record<string, Tokens>> }
-export type FromCounter = { type: 'counts'; counts: Record<string, Count> } | { type: 'progress'; done: number } | { type: 'saved' };
+export type FromCounter = { type: 'counts'; counts: Record<string, Count> } | { type: 'written'; files: Written } | { type: 'progress'; done: number } | { type: 'saved' };
+
+/** Sitzung → Datei, die einer ihrer Agents geschrieben hat → wann zuletzt */
+export type Written = Record<string, Record<string, number>>;
 
 /** Eine Antwort, die noch wachsen kann: Claude schreibt sie in mehreren Zeilen, jede mit der bisherigen Zahl */
 type Open = [id: string, hour: number, model: string, out: number, agents: number, input: number, read: number, write: number];
@@ -21,6 +27,8 @@ interface Disk {
   ids: number;
   files: Record<string, { at: number; open?: Open[] }>;
   sessions: Record<string, Count>;
+  /** Fehlt bis 1.3: Was davor gelesen wurde, liest dafür niemand noch einmal */
+  written?: Written;
 }
 
 const VERSION = 1, HOUR = 3_600_000, CHUNK = 8 * 1024 * 1024, LONGEST = 40_000_000, /** Nach so viel kurz Luft holen: Eine Pause je Datei kostet unter Windows 15 ms, bei zehntausend Dateien also Minuten */ BREATH = 64 * 1024 * 1024;
@@ -45,10 +53,11 @@ export class Counter {
   /** Gezählt, aber noch nicht auf der Platte */
   private fresh: number[] = [];
   private changed = new Set<string>();
+  private wrote = new Set<string>();
   private since = 0;
   private dirty = false;
 
-  constructor(private root: string, private dir: string, private post: (m: FromCounter) => void) {
+  constructor(private root: string, private dir: string, private post: (m: FromCounter) => void, private home = os.homedir()) {
     try {
       const d = JSON.parse(fs.readFileSync(this.file, 'utf8')) as Disk;
       if (d.version === VERSION) this.disk = d;
@@ -59,6 +68,7 @@ export class Counter {
       else this.disk.ids = have;
     } catch { this.disk.ids = 0; }
     for (const id in this.disk.sessions) this.changed.add(id);
+    for (const id in this.disk.written) this.wrote.add(id);
   }
 
   private get file(): string { return path.join(this.dir, 'verbrauch.json'); }
@@ -95,7 +105,14 @@ export class Counter {
     this.post({ type: 'progress', done: 1 });
   }
 
+  /** files = alle Verläufe, die es gibt. Anders als die Summen gelten Dateien nur, solange auch die Sitzung noch da ist */
+  forget(files: string[]): void {
+    const there = new Set(files.map((f) => f.split('/')[1].replace(/\.jsonl$/, '')));
+    for (const id in this.disk.written) if (!there.has(id)) { delete this.disk.written[id]; this.wrote.delete(id); this.dirty = true; }
+  }
+
   private flush(): void {
+    if (this.wrote.size) { this.post({ type: 'written', files: Object.fromEntries([...this.wrote].map((id) => [id, this.disk.written![id]])) }); this.wrote.clear(); }
     if (!this.changed.size) return;
     this.post({ type: 'counts', counts: Object.fromEntries([...this.changed].map((id) => [id, this.disk.sessions[id]])) });
     this.changed.clear();
@@ -162,6 +179,7 @@ export class Counter {
     if (line.length > LONGEST || !line.includes(ANSWER)) return;
     let j: any;
     try { j = JSON.parse(line.toString('utf8')); } catch { return; }
+    if (j?.type === 'assistant' && (agent || j.isSidechain === true) && Array.isArray(j.message?.content)) this.files(j.message.content, id, Date.parse(j.timestamp) || 0);
     const m = j?.message, u = m?.usage, at = Date.parse(j?.timestamp ?? '');
     if (j?.type !== 'assistant' || !u || typeof u !== 'object' || !(at > 0)) return;
     const out = whole(u.output_tokens), key = typeof m.id === 'string' ? m.id : '', model = typeof m.model === 'string' ? m.model.slice(0, 100) : '';
@@ -174,6 +192,15 @@ export class Counter {
     add(c, now, 1);
     if (key) { open.set(key, now); if (open.size > 200) open.delete(open.keys().next().value!); }
     this.changed.add(id);
+  }
+
+  private files(content: any[], id: string, at: number): void {
+    for (const b of content) {
+      const named = b?.type === 'tool_use' && /^(Write|Edit)$/.test(b.name) ? b.input?.file_path : undefined, p = typeof named === 'string' ? filePath(named, this.home) : '';
+      if (!isAssetFile(p) || isInternalFile(p)) continue;
+      const all = (this.disk.written ??= {})[id] ??= {};
+      if ((all[p] ?? -1) < at) { all[p] = at; this.wrote.add(id); }
+    }
   }
 
   /** Erst die Kennungen, dann die Summen: Bricht es dazwischen ab, zählt beides nicht, und der nächste Lauf liest noch einmal. */
@@ -212,6 +239,7 @@ if (parentPort && w?.counterRoot) {
     try {
       while (all || some.size) {
         const files = all ? c.list() : [...some];
+        if (all) c.forget(files);
         all = false; some.clear();
         await c.run(files);
         // Die Datei hat ein paar MB: bei laufender Arbeit höchstens einmal in der Minute

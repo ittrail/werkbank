@@ -62,8 +62,18 @@
   "markImportant": "Mark as important",
   "importantFor": "Important for {time}",
   "hotkeysBusy": {
-    "one": "{keys} is already taken by another program, probably the old Meeting Recorder.",
-    "other": "{keys} are already taken by another program, probably the old Meeting Recorder."
+    "win32": {
+      "one": "{keys} is already taken by another program, probably the old Meeting Recorder.",
+      "other": "{keys} are already taken by another program, probably the old Meeting Recorder."
+    },
+    "darwin": {
+      "one": "{keys} is already taken by another program.",
+      "other": "{keys} are already taken by another program."
+    },
+    "linux": {
+      "one": "{keys} is already taken by the system or another program.",
+      "other": "{keys} are already taken by the system or another program."
+    }
   },
   "areas": "Screen areas",
   "videoLoading": "Video is still loading. Sound and screenshots already work.",
@@ -101,9 +111,11 @@
   "picture": "Picture",
   "fps": "Frames per second",
   "cursor": "Show the mouse pointer in the video",
+  "cursorAlways": "The mouse pointer is always visible in the video.",
   "inputLog": "Log mouse, keyboard and touch",
   "inputLogWarn": "Records everything you type, including passwords in other programs.",
   "otherSideAll": "Everything the PC plays, on any device. Only what runs in Werkbank itself, including its browser, isn’t included.",
+  "otherSideNot": "On Linux, Werkbank doesn’t record the other side’s sound yet, only your voice.",
   "browser": "Built-in browser",
   "events": "Record clicks and errors",
   "eventsHint": "For the timeline, with a picture for each click. Input fields are covered in it. What you type into fields, passwords and the part of an address after ? and # are left out.",
@@ -112,5 +124,22 @@
   "farRecording": "Recorded on this PC, then moved to {name}.",
   "farRecordingLater": "Recorded on this PC. It goes to {name} as soon as that PC is back.",
   "transcriptNone": "There is none yet.",
-  "fromThere": "from {name}"
+  "fromThere": "from {name}",
+  "modelLoading": "Reading model…",
+  "modelNotShown": "No 3D view",
+  "modelBigTitle": "Too large for the view",
+  "modelBig": "The file is {size}. Werkbank shows models up to {max}.",
+  "modelFormat": "Werkbank doesn’t show this format itself.",
+  "modelTruncated": "The file is incomplete.",
+  "modelBroken": "The file can’t be read.",
+  "modelUnsupported": "The file uses a packing Werkbank can’t read, such as Draco.",
+  "modelTooComplex": "The model has too many parts or triangles for the view.",
+  "modelEmpty": "There is no solid in this file.",
+  "modelNoGl": "This view needs WebGL 2, which is turned off here.",
+  "modelLabel": "3D model {name}, {size}. Use the arrow keys to turn, plus and minus to zoom.",
+  "modelHint": "Drag to turn, scroll to zoom, right-drag to move",
+  "viewAngled": "Angled",
+  "viewTop": "Top",
+  "viewBottom": "Bottom",
+  "viewSide": "Side"
 }

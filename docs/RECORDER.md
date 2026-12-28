@@ -1,23 +1,26 @@
 # Aufnahme ohne Python
 
 Bauplan nach einer Technikprüfung am 25.12.2026 (Windows 11, Ryzen 9 7950X, RTX 3070, Electron 45.8.2, Chromium 156). **Electron reicht unter Windows für alles.** Dazu kommt nur `koffi`, das die App
-schon mitbringt. Kein Python, kein Hilfsprogramm, keine neue Abhängigkeit. macOS und Linux stehen hier nach der Dokumentation, gemessen ist dort noch nichts. Der alte Recorder bleibt, bis der neue gleich gut ist.
+schon mitbringt. Kein Python, kein Hilfsprogramm, keine neue Abhängigkeit. **Unter Linux mit X11 geht es seit dem 26.12.2026 auch**, gemessen im Ubuntu 24.04 (WSL) an einem gedachten Bildschirm (Xvfb). macOS ist gebaut, aber zu: Am Mac gelaufen ist noch nichts.
+Der alte Recorder bleibt, bis der neue gleich gut ist.
 
 **Stand 25.12.2026:** Paket 1 bis 8 sind gebaut (`src/aufnahme`, `src/main/aufnahme.ts`, `src/main/ueber.ts`, `src/main/bild.ts`, `src/main/zeitachse.ts`), geprüft mit `test/film.mjs --neu`, `test/bereiche.mjs`, `test/recorder.mjs --neu`,
-`test/zeitachse.mjs`, `test/systemton.mjs` und `test/e2e.mjs --aufnahme`. Gewählt wird der Recorder in den Einstellungen unter „Aufnahme“ (`settings.recorder.neu`), nur unter Windows. **Ab Werk nimmt weiter der bisherige auf**, bis der Besitzer den neuen im Alltag probiert hat (Paket 9).
+`test/zeitachse.mjs`, `test/systemton.mjs` und `test/e2e.mjs --aufnahme`. Gewählt wird der Recorder in den Einstellungen unter „Aufnahme“ (`settings.recorder.neu`), nur unter Windows; unter Linux gibt es nur den neuen. **Ab Werk nimmt weiter der bisherige auf**, bis der Besitzer den neuen im Alltag probiert hat (Paket 9).
 Offen: der neue Recorder mit echtem Mikrofon, gleichzeitiges Sprechen, Auswahl mit echter Maus, Fokus und Esc beim Tastenkürzel, Bildschirme mit **verschiedener** Skalierung (gerechnet und mit gleicher Skalierung 1,25 und 1,5 geprüft).
 
 ## 1. Gewählter Weg je System
 
 | | Windows | macOS (ab 14.2) | Linux |
 |---|---|---|---|
-| Bild holen | GDI (`BitBlt`) über koffi, wie heute | `getDisplayMedia`, Ausschnitt im Speicher | X11 wie macOS; Wayland über das Portal |
+| Bild holen | GDI (`BitBlt`) über koffi, wie heute | `getDisplayMedia`, Ausschnitt im Speicher | X11 wie macOS; Wayland noch nicht |
 | Bild kodieren | WebCodecs, H.264, Grafikkarte, sonst OpenH264 | WebCodecs (VideoToolbox) | WebCodecs, meist OpenH264 |
-| Systemton | `getDisplayMedia` mit `restrictOwnAudio` | dasselbe über Core Audio Taps | offen, sonst `parec` oder `pw-record` |
-| Mikrofon, Echo, Rauschen | `getUserMedia` mit `echoCancellation: 'all'` | dasselbe | dasselbe |
-| Bereich wählen, Rahmen | ein Fenster je Bildschirm | dasselbe, der Rahmen liegt ganz außerhalb | X11 dasselbe; Wayland: Auswahl des Portals, Ausschnitt in der Vorschau |
+| Systemton | `getDisplayMedia` mit `restrictOwnAudio` | dasselbe über Core Audio Taps | noch nicht (Abschnitt 7) |
+| Mikrofon, Echo, Rauschen | `getUserMedia` mit `echoCancellation: 'all'` | dasselbe | Mikrofon und Rauschen ja, Echo nein: `'all'` gibt es dort nicht |
+| Bereich wählen, Rahmen | ein Fenster je Bildschirm | dasselbe, der Rahmen liegt ganz außerhalb | X11 wie macOS |
+| Mauszeiger im Video | wählbar | immer | immer: Chromium übergeht `cursor: 'never'` |
 | Bereich über zwei Bildschirme | ja | nein | nein |
-| Tastenkürzel | `globalShortcut` | `globalShortcut` | X11 ja; Wayland über das Portal, wo der Desktop es kann |
+| Tastenkürzel | `globalShortcut` | `globalShortcut` | X11 ja |
+| Freigegeben | ja, wählbar | nein, nur mit `WERKBANK_RECORD=1` | X11 ja; unter Wayland sagt die Seite „Meetings“, dass es nicht geht |
 
 ## 2. Messwerte
 
@@ -31,14 +34,40 @@ Eigenes Testfenster 420 x 260, das eine Uhr malt. Alter = Zeit in der fertigen D
 | Chromium | 10 | 2,4 bis 9,9 | 211 / 217 / 219 | 8 bis 11 % |
 | Chromium | 30 | 14 bis 29 | 78 / 112 / 115 | 25 bis 37 % |
 
-- Chromium liefert unter Windows immer den ganzen Schirm und ein bis zwei Takte alte Bilder, unter Last bis 1,3 s alt und mit Lücken über 600 ms. **Darum GDI.** Auf Mac und Linux gibt es nur den Weg über Chromium; dort das Alter
-  messen und vom Zeitstempel abziehen.
+- Chromium liefert unter Windows immer den ganzen Schirm und ein bis zwei Takte alte Bilder, unter Last bis 1,3 s alt und mit Lücken über 600 ms. **Darum GDI.** Auf Mac und Linux gibt es nur den Weg über Chromium;
+  dort zählt der Zeitstempel des Bildes, nicht seine Ankunft.
 - Ein ganzer Schirm über GDI kostet je Bild 36 ms (3440 x 1440) oder 21 ms (1920 x 1080). Gerechnet gehen 30 Bilder/s damit bis 1920 x 1080, bei
   3440 x 1440 höchstens 27. Es ist derselbe Griff wie heute.
 - **Last ohne Vorschau** (Seite „Aufnahme“ nicht offen), ein Bereich mit 10 Bildern/s: 0,8 bis 1,5 % eines Kerns im Recorder-Fenster, mit Vorschau 1,3 bis 1,9 %, mit 30 Bildern/s 3 bis 5 %. Über alle Prozesse gerechnet schwankt der Wert um
   mehr als 10 Punkte, weil das Testfenster selbst mal mehr, mal weniger braucht: `test/bereiche.mjs` nennt darum beide. Das Ziel von 0 bis 3 % ist damit erreicht, geändert wurde nichts.
 - Drei Bereiche zugleich mit 30 Bildern/s, je Bereich ein Worker: je 151 Bilder in 5 s, längste Lücke 48 ms, zusammen rund 40 % eines Kerns ohne das Testfenster.
+- **In einer Fernsitzung** (Remotedesktop, 26.12.2026) setzt Windows den Bildschirm nur rund 32-mal je Sekunde neu zusammen. Die Bilder sind dann je nach Lauf 39 oder 70 ms alt, und drei Bereiche mit 30 Bildern/s bekommen nur je 10.
+  Das war vor und nach dem Umbau für Linux gleich (je sieben Läufe abwechselnd: je fünfmal 39 ms, zweimal 70); `test/bereiche.mjs` meldet dort darum `FEHLT`.
 - Mauszeiger an und aus geht (GDI zeichnet ihn dazu). Der eigene Rahmen ist mit `setContentProtection` zu 0 % im Bild, ohne zu 100 %.
+
+### Bild holen unter Linux (X11)
+Ubuntu 24.04 im WSL, Xvfb, keine Grafikkarte: Kodiert wird mit OpenH264. Gleiches Testfenster, je 5 s, mit Vorschau, `test/bereiche.mjs`. Last im Recorder-Fenster, ohne das Testfenster.
+
+| Schirm 1920 x 1200 | Abstand der Bilder | Alter jüngstes / Mitte / 95 % / max | Last |
+|---|---|---|---|
+| ein Bereich, 10 Bilder/s | 100,4 bis 100,6 ms | 19 bis 27 / 26 bis 36 / 29 bis 39 / 39 bis 42 ms | 3 bis 5 % |
+| ein Bereich, 30 Bilder/s | 33,6 ms | 20 / 31 / 40 / 48 ms | 6 bis 7 % |
+| drei Bereiche, 30 Bilder/s | 33,5 ms | 20 / 33 / 41 / 45 ms | 8 bis 13 % |
+| ganzer Schirm, 10 Bilder/s | 100,5 ms | 18 bis 30 / 29 bis 34 / 37 bis 45 / 41 bis 45 ms | 17 bis 19 % |
+| ganzer Schirm, 30 Bilder/s | 35,2 ms | 20 / 31 / 40 / 45 ms | 29 bis 35 % |
+
+- Beim ganzen Schirm mit 30 Bildern/s fehlen gleich nach dem Start einige Bilder: eine Lücke von 234 ms, danach läuft es im Takt. Die Zeiten stimmen auch dort.
+- **5120 x 2880 ist zu viel für die Software:** Kleine Bereiche gehen mit 10 Bildern/s genau (100,3 ms, Alter in der Mitte 44 ms), mit 30 kommen 25 bis 28. Der ganze Schirm schafft statt 10 nur 6 Bilder/s mit Lücken bis 1 s, bei 113 % Last;
+  statt 30 rund 13, bei 179 %.
+- **Nie ein Bild des Stroms auf eine Zeichenfläche malen:** Chromium hebt dann jedes ganz auf, bis 512 MB beisammen sind; das Recorder-Fenster kam nach 10 s auf über 900 MB. Vorschau und schmale Bereiche holen ihren Ausschnitt darum mit `copyTo`.
+- **Dauerlauf** mit ganzem Schirm, einem Bereich, Vorschau und Mikrofon-Attrappe: 20 Minuten mit 12.036 Bildern, Bild und Ton gleich lang (auf 0,05 s), Speicher ab der ersten Minute gleich. Seit dem Zuschnitt mit `copyTo` 435 bis 460 MB statt 910 bis 940.
+  Läuft auf dem Rechner viel daneben, fehlt je Minute ein bis zwei Mal ein einzelnes Bild (Lücke rund 200 ms), die Zeiten stimmen weiter.
+- Ein Strom ist nach 8 bis 23 ms offen, sein erstes Bild kommt nach 41 bis 98 ms. Zwei Ströme desselben Schirms teilen sich ein Gerät und behalten die alte Bildrate: Bei einem Wechsel darum erst schließen, dann öffnen.
+- X11 liefert auch Bilder, wenn sich nichts ändert. Trotzdem blieb in einem von 13 Läufen ein Strom nach dem ersten Bild stehen. Darum wiederholt der Schreiber nach gut einer Sekunde das letzte Bild, und nach zwei Sekunden ohne Bild wird der Strom
+  unter Linux neu geöffnet (`strom.ts`, `quiet`). Seither zehn volle Läufe ohne Stillstand; ob das Neuöffnen am echten Strom hilft, ist nur mit erfundenen Bildern geprüft.
+- Der Ausschnitt beginnt links und oben auf einem geraden Punkt (die Farben liegen in I420 zu zweit). `onOne` erweitert darum nach außen und begrenzt auf einen Schirm.
+- **Standbild** (`desktopCapturer`): 57 bis 154 ms, dazu 7 bis 16 ms fürs Kopieren, Farben genau, ohne Mauszeiger.
+- `setContentProtection` wirkt unter X11 nicht: Der Rahmen ist im Bild wie ohne.
 
 ### Kodieren
 Rollender Text, 10 Bilder/s, 4 s. Güte als PSNR, höher ist besser. H.264 steckt in Electron: Media Foundation (hier NVENC) und OpenH264 (BSD). x264 ist nicht dabei, also nichts mit GPL. Die Patentfrage ist nicht geprüft.
@@ -108,10 +137,18 @@ Regeln:
 - Alle zwei Sekunden ein Schlüsselbild, jede Sekunde ein Stück auf die Platte. Am Ende wird aus dem Stückwerk eine gewöhnliche MP4, ohne sie umzukopieren.
 - `session.json` entsteht beim Start und wird bei jeder Änderung ersetzt. Stirbt das Recorder-Fenster, schließt der Hauptprozess die Sitzung ab; stirbt die App, holt es der nächste Start nach.
 - Farben aus `decoderConfig.colorSpace` in die Datei schreiben, nicht fest BT.709: sonst sind sie sichtbar falsch.
-- Der Rahmen liegt außerhalb des Bereichs und ist zusätzlich geschützt. Er ist ein Fenster ohne Seite, die Balken sind seine Form (`setShape`): kein eigener Prozess, dazwischen liegt nichts. Beim ganzen Bildschirm liegt er innen.
+- Unter Windows liegt der Rahmen außerhalb des Bereichs und ist zusätzlich geschützt. Er ist ein Fenster ohne Seite, die Balken sind seine Form (`setShape`): kein eigener Prozess, dazwischen liegt nichts. Beim ganzen Bildschirm liegt er innen.
 - Eigene Fenster legt `SetWindowPos` auf echte Bildpunkte. Mit `resizable: false` hält Electron ihre Größe auf ganzen skalierten Punkten fest, dann liegen sie bei 125 und 150 % daneben.
 - Der Merker `cache/aufnahme.json` nennt den Ordner einer laufenden Aufnahme. Liegt er beim Start noch da, schließt Werkbank sie ab.
 - In einer Fernsitzung bleibt der Schutz aus, wie heute.
+
+Außerhalb von Windows (`src/main/schirm.ts`, `src/aufnahme/strom.ts`, `flaeche.ts`):
+- `win32.ts` wird dort nie geladen. Bildschirme, Fensterlage und Mauszeiger kommen von Electrons `screen` und werden in echte Bildpunkte gerechnet.
+- **Ein Strom je Bildschirm.** Bereiche und Vorschau teilen ihn sich, die höchste verlangte Bildrate gilt; jeder Worker bekommt nur seinen Ausschnitt. Ohne Bereich ist kein Strom offen.
+- Nichts Eigenes darf ins Bild: Der Rahmen liegt außerhalb, und Teile, die in einen anderen Bereich ragten, fallen weg. Der Hinweis „wichtig“ sucht sich einen freien Platz; ist alles belegt, bleibt er weg. Rahmen und Hinweis verschwinden für ein
+  Standbild, 120 ms vorher.
+- **Solange die Auswahl offen ist, steht der Film:** Er zeigt das letzte Bild davor, der Ton läuft weiter.
+- Unter X11 liegen Auswahl, Rahmen und Hinweis außerhalb der Fensterverwaltung (`focusable: false`): Nur so sitzen sie genau und verschwinden ohne Ausblenden. Esc ist dafür ein Tastenkürzel, solange die Auswahl offen ist.
 
 ## 4. Dateien
 
@@ -148,7 +185,7 @@ Beide Recorder verstehen dieselben Befehle: `recorderOpen/Close/Start/Cmd/Remove
 
 Größe in Zeilen samt Prüfung; der alte Recorder hat rund 2.900 in Python.
 
-Fertig: 1 bis 8.
+Fertig: 1 bis 8, dazu 11 für X11 ohne den Ton der Gegenseite. 10 ist gebaut, aber nicht geprüft.
 
 | | Paket | Zeilen | fertig, wenn |
 |---|---|---|---|
@@ -161,24 +198,30 @@ Fertig: 1 bis 8.
 | 7 | Zeitachse: Klick, Element, Konsole, Protokoll | 350 | Beispiel oben entsteht aus einer Testseite, Passwortfeld fehlt |
 | 8 | Seite „Aufnahme“, Einstellungen, Texte | 200 | Schalter alt/neu |
 | 9 | Vergleich alt gegen neu, dann Python und `build/recorder` entfernen | 100 | eine Woche ohne Fehler im Alltag |
-| 10 | macOS | 250 | nach der Probe |
-| 11 | Linux: X11, danach Wayland | 300 | nach einer Probe |
+| 10 | macOS | 250 | `probe/recorder/mac-recorder.sh` ohne `FEHLT`, dann die Handprobe, die es am Ende nennt; danach `recording()` in `src/shared/env.ts` öffnen |
+| 11 | Linux: X11, danach Ton der Gegenseite, danach Wayland | 300 | X11: `test/recorder.mjs --neu`, `bereiche.mjs`, `zeitachse.mjs` und `recorder-x11.mjs` grün |
 
-Reihenfolge 1, 2, 3, 4; dann 5, 6, 7 und 8 nebeneinander; 9 zuletzt. 10 und 11 nach 9.
+Reihenfolge 1, 2, 3, 4; dann 5, 6, 7 und 8 nebeneinander; 9 zuletzt.
 
-## 7. macOS und Linux: was die Quellen sagen
+## 7. macOS und Linux: Quellen und was offen ist
 
 **macOS**
 - Systemton geht mit Electron allein über Core Audio Taps, die `Info.plist` braucht `NSAudioCaptureUsageDescription`. Fehlt der Eintrag oder die Erlaubnis, ist die Spur **ohne Fehlermeldung** gleich zu Ende: Das muss die Werkbank erkennen und sagen
   ([Electron](https://www.electronjs.org/docs/latest/api/desktop-capturer), [Änderung in 45](https://releases.electronjs.org/pr/53646)). Die Erlaubnis gehört dem, der startet, im Versuch also dem Terminal.
 - Die Bildschirmaufnahme fragt macOS [etwa monatlich](https://tidbits.com/2024/08/19/apple-reduces-excessive-sequoia-permission-requests-shifts-to-monthly) neu ab. Mit der Auswahl des Systems (`useSystemPicker`) entfällt das, dafür wählt man jedes Mal dort.
 - `setContentProtection` hilft gegen ScreenCaptureKit nicht verlässlich ([Electron](https://www.electronjs.org/docs/latest/api/browser-window), [Apple](https://developer.apple.com/forums/thread/792152)): Rahmen ganz außerhalb zeichnen.
+- **Prüfen:** `node test/fremd.mjs <Ordner>` am PC, den Ordner auf den Mac, dort `bash probe/recorder/mac-recorder.sh`. Es nimmt nur ein eigenes Testfenster und für zweimal 5 s den Hauptbildschirm auf, ohne Mikrofon. Am Mac gelaufen ist es noch nicht.
+- Offen dort: alles am echten Gerät, vor allem ob die Auswahl über Menüleiste und Dock liegt, der Rahmen aus vier einzelnen Fenstern, der Ton der Gegenseite und `NSAudioCaptureUsageDescription` im Paket.
 - Ein eigenes Hilfsprogramm braucht es erst, wenn Alter oder Bildrate schlecht sind. Dann klein, in Swift, mit ScreenCaptureKit.
 
 **Linux**
-- Wayland: Das Portal liefert [eine einzige Quelle](https://www.electronjs.org/docs/latest/api/desktop-capturer), Fenster lassen sich [nicht selbst platzieren](https://www.electronjs.org/docs/latest/api/browser-window). Darum weder eigene Auswahl noch Rahmen. Tastenkürzel gehen über das [Portal](https://www.electronjs.org/docs/latest/api/global-shortcut) und brauchen eine gültige `.desktop`-Kennung.
+- **Prüfen:** derselbe Ordner aus `test/fremd.mjs`, unter `xvfb-run`. `test/recorder-x11.mjs` startet die ganze App in einem eigenen Heimverzeichnis und bedient sie mit echter Maus und echten Tasten (braucht `openbox` und `xdotool`).
+  Ohne Ton vom Rechner: `PULSE_SERVER` auf eine Adresse setzen, die es nicht gibt, sonst reicht das WSL das echte Mikrofon durch.
+- Offen unter X11: ein echter Rechner mit Grafikkarte und Compositor, mehrere Bildschirme und verschiedene Skalierung (gerechnet in `test/strom.test.ts`, mit 150 % auf einem Schirm geprüft), ein echtes Mikrofon.
+- Eigenheiten unter X11: Wird der einzige Bildschirm ganz aufgenommen, ist kein Platz für den Hinweis „wichtig“ und kein Rahmen zu sehen. Hält ein anderes Programm gerade Maus oder Tastatur fest, etwa mit einem offenen Menü, kommt das Tastenkürzel nicht an.
+- Wayland: Das Portal liefert [eine einzige Quelle](https://www.electronjs.org/docs/latest/api/desktop-capturer), Fenster lassen sich [nicht selbst platzieren](https://www.electronjs.org/docs/latest/api/browser-window). Darum weder eigene Auswahl noch Rahmen, und darum nimmt Werkbank dort noch nicht auf. Tastenkürzel gehen über das [Portal](https://www.electronjs.org/docs/latest/api/global-shortcut) und brauchen eine gültige `.desktop`-Kennung.
 - Systemton: In Chromium ist er für PulseAudio ab Werk aus (`PulseaudioLoopbackForScreenShare`); dass er in Electron geht, ist nirgends belegt. Ersatz ohne eigenes Programm: `parec -d <Ausgabe>.monitor` oder
-  [`pw-record`](https://docs.pipewire.org/page_man_pw-cat_1.html) mit `stream.capture.sink=true` liefern PCM über die Standardausgabe.
+  [`pw-record`](https://docs.pipewire.org/page_man_pw-cat_1.html) mit `stream.capture.sink=true` liefern PCM über die Standardausgabe. **Nicht gebaut:** Prüfen ließe es sich nur mit einem Tondienst, und im Ubuntu hier ist keiner. Die Seite „Aufnahme“ sagt, dass nur die eigene Stimme aufgenommen wird.
 
 **Probe für den Mac:** `bash probe/recorder/mac-probe.sh` im Repo nach `npm ci`. Unter zwei Minuten, nur Text, keine Aufnahme auf der Platte. Auf dem Mac ist sie noch nicht gelaufen; ihr Inhalt lief unter Windows.
 

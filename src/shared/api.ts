@@ -1,5 +1,6 @@
+import type { Recording } from './env';
 import type { Msg } from './i18n';
-import type { AnswerHit, Contact, History, Link, PeerSystem, PlanInput, Project, SearchHit, Settings, ShareRule, State, Trouble, Usage } from './types';
+import type { AnswerHit, Contact, FileList, History, Link, PeerSystem, PlanInput, Project, SearchHit, Settings, ShareRule, State, Trouble, Usage } from './types';
 
 export interface Size { cols: number; rows: number }
 export type Result<T = object> = ({ ok: true } & T) | { ok: false; error: Msg };
@@ -15,8 +16,8 @@ export interface TermInfo { id: string; kind: 'claude' | 'shell'; sessionId: str
 export interface Api {
   state(): Promise<State>;
   onPatch(fn: (p: Partial<State>) => void): void;
-  /** left = so viel Verlauf folgt nach diesem Stück noch, undefined = es läuft */
-  onTermData(fn: (ptyId: string, data: string, left?: number) => void): void;
+  /** left = so viel Verlauf folgt nach diesem Stück noch, undefined = es läuft. whole = das bisher Geschriebene nach showTerm; was davor ankam, steht schon darin */
+  onTermData(fn: (ptyId: string, data: string, left?: number, whole?: boolean) => void): void;
   onTermExit(fn: (e: TermExit) => void): void;
   onTermInfo(fn: (t: TermInfo) => void): void;
   /** Jemand anderes bestimmt gerade die Größe dieses Terminals; mine = sie gehört wieder diesem Fenster */
@@ -39,6 +40,11 @@ export interface Api {
   /** Schickt Claude einen Auftrag: einfügen und Enter. pasted = Er steht im Eingabefeld, ist aber nicht abgeschickt. Wirft es, ist nichts geschrieben. */
   submit(ptyId: string, text: string): Promise<'sent' | 'pasted'>;
   resize(ptyId: string, cols: number, rows: number): void;
+  /**
+   * Schickt das bisher Geschriebene als onTermData mit whole. Als Antwort auf einen Aufruf nähme es eine andere Leitung als die laufende Ausgabe und überholte sie, wenn das Fenster
+   * beschäftigt ist: Dann stand etwas doppelt da oder fehlte.
+   */
+  showTerm(ptyId: string): void;
   replay(ptyId: string): Promise<string>;
   /** Vor replay fragen: true = Es läuft erst seit eben, und noch hat niemand hingesehen. Dann ist replay kein Verlauf, das Programm wartet noch auf Antworten des Terminals. */
   firstLook(ptyId: string): Promise<boolean>;
@@ -46,11 +52,15 @@ export interface Api {
   windowsBuild(): number;
   /** Betriebssystem dieses Fensters */
   system(): PeerSystem;
+  /** Ob dieser PC aufnehmen kann, und wenn nicht, ob es an der Sitzung liegt */
+  recording(): Recording;
   closeTerm(ptyId: string): void;
   /** Welche Terminals gerade zu sehen sind und welche Sitzung den Blick hat. */
   viewing(ptyIds: string[], sessionId: string): void;
 
   history(sessionId: string, before?: number): Promise<History>;
+  /** Verlauf eines Subagents dieser Sitzung (Turn.agents). Der erste Eintrag ist immer sein Auftrag, auch in jedem früheren Abschnitt (before): Wer Abschnitte aneinanderhängt, lässt ihn dort weg, wo schon einer steht. Leer = Es gibt ihn nicht mehr */
+  agentHistory(sessionId: string, agentId: string, before?: number): Promise<History>;
   search(q: string): Promise<SearchHit[]>;
   /** Sucht in Claudes Antworten, höchstens drei Treffer je Sitzung, neueste zuerst. Eine neue Frage bricht die laufende ab, und die liefert dann [] */
   searchAnswers(q: string): Promise<AnswerHit[]>;
@@ -89,6 +99,12 @@ export interface Api {
   assetText(id: string): Promise<string>;
   /** Pfad des Assets. Mit Sitzung: ein Pfad, den der Agent dieser Sitzung lesen kann, notfalls eine Kopie auf seinem PC. */
   assetFile(id: string, forSessionId?: string): Promise<string>;
+  /** Ordner im Projekt, nur zum Ansehen. dir = voller Pfad, '' = Hauptordner. Außerhalb der Ordner des Projekts ist die Antwort leer */
+  listFiles(projectId: string, dir: string): Promise<FileList>;
+  /** Text einer Datei im Projekt, höchstens die ersten 1,5 MB. Bilder, Ton und alles andere kommen über wb://file/<Projekt>/<Pfad> */
+  fileText(projectId: string, path: string): Promise<string>;
+  /** Öffnet sie im Standardprogramm; von einem anderen PC eine Kopie, und nie etwas, das sich ausführen lässt */
+  openFile(projectId: string, path: string): void;
   hideAsset(id: string): void;
   openAsset(id: string): void;
   revealAsset(id: string): void;

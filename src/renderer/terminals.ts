@@ -25,8 +25,8 @@ export interface LiveTerm {
   wish: string;
 }
 const terms = new Map<string, LiveTerm>();
-/** Bisheriger Inhalt ist unterwegs; was bis dahin einzeln ankommt, steht schon darin */
-const waiting = new Set<string>();
+/** Bisheriger Inhalt ist unterwegs, so oft wie bestellt; was bis dahin einzeln ankommt, steht schon darin */
+const waiting = new Map<string, number>();
 /** Beim Laden der Oberfläche schon offene Terminals */
 const running = new Set<string>();
 /** Läuft das Terminal hinter diesem Tab noch? Bei anderen PCs zeigt sich das erst, wenn die Verbindung steht. */
@@ -74,8 +74,7 @@ export function getTerm(ptyId: string, projectId: string): LiveTerm {
   // Am Mac meldet sich jedes Einfügen als paste, ob mit ⌘V oder aus der Menüleiste, und nur hier wird eingefügt. xterm käme sonst danach auch noch dran und kennt keine Bilder. Wer nur zusieht, legt auch kein Bild in die Assets
   if (isMac()) el.addEventListener('paste', (e) => { e.preventDefault(); e.stopPropagation(); if (!term.options.disableStdin) void paste(t); }, true);
   el.addEventListener('contextmenu', (e) => { e.preventDefault(); if (isMac()) menu(t, e); else if (term.hasSelection()) { api.copy(term.getSelection()); term.clearSelection(); } else void paste(t); });
-  waiting.add(ptyId);
-  void Promise.all([api.firstLook(ptyId), api.replay(ptyId)]).then(([first, text]) => { waiting.delete(ptyId); if (text) feed(t, text, first ? undefined : 0); }, () => waiting.delete(ptyId));
+  waiting.set(ptyId, (waiting.get(ptyId) ?? 0) + 1); api.showTerm(ptyId);
   return t;
 }
 
@@ -112,7 +111,8 @@ export function insertText(ptyId: string, raw: string): void {
   // Steuerzeichen könnten das Einfügen beenden und den Rest abschicken; Namen und Pfade können von einem anderen PC stammen
   const text = raw.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
   const t = terms.get(ptyId);
-  if (t) { t.term.paste(text); t.term.focus(); } else api.write(ptyId, `\x1b[200~${text}\x1b[201~`);
+  // Ein Terminal, das noch nie zu sehen war, hat kein Eingabefeld, und xterm wirft dann
+  if (t?.opened) { t.term.paste(text); t.term.focus(); } else api.write(ptyId, `\x1b[200~${text}\x1b[201~`);
 }
 
 function feed(t: LiveTerm, data: string, left?: number): void {
@@ -162,7 +162,13 @@ export async function startTerminals(): Promise<void> {
   /** Wieder freigegeben: Es war nie zu Ende */
   const back = (t: LiveTerm | undefined): void => { if (t?.exited?.away) { t.exited = undefined; changed(t); } };
   api.onTermInfo((x) => { if (!x.exited) back(terms.get(x.id)); });
-  api.onTermData((id, d, left) => { const t = terms.get(id); if (t && !waiting.has(id)) { back(t); feed(t, d, left); } });
+  api.onTermData((id, d, left, whole) => {
+    const t = terms.get(id), due = (waiting.get(id) ?? 0) - (whole ? 1 : 0);
+    if (due > 0) { waiting.set(id, due); return; }
+    waiting.delete(id); if (!t) return;
+    if (!whole) back(t);
+    if (d) feed(t, d, left);
+  });
   api.onTermExit((e) => { running.delete(e.ptyId); const t = terms.get(e.ptyId); if (t) { t.exited = { code: e.code, early: e.early, away: e.away }; t.term.options.cursorBlink = false; changed(t); } });
   api.onTermSize((e) => {
     const t = terms.get(e.ptyId);

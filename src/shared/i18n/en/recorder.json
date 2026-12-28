@@ -19,6 +19,11 @@
   "micBack": "Your voice is now recorded with “{name}”.",
   "systemLost": "The other side’s sound can’t be recorded right now. Werkbank keeps trying.",
   "systemBack": "The other side’s sound is being recorded.",
+  "screenFailed": {
+    "win32": "The screen can’t be recorded right now. Werkbank keeps trying. {why}",
+    "darwin": "The screen can’t be recorded. System Settings, “Privacy & Security”, “Screen Recording” shows whether Werkbank may do it. {why}",
+    "linux": "The screen can’t be recorded right now. Werkbank keeps trying. {why}"
+  },
   "echoOff": "The other side’s echo can’t be removed with this microphone. The recording continues anyway.",
   "saveFailed": "The details of the recording cannot be saved: {why}",
   "videoDied": "The video recording of area {area} has failed. Remove the area and select it again.",

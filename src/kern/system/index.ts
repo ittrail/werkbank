@@ -22,6 +22,8 @@ export interface System {
   look(): Promise<{ procs: Map<number, Proc>; ports: Listener[] }>;
   /** Ergänzt Startzeit, Befehlszeile, Programmdatei und Arbeitsordner, für alle genannten zugleich */
   describe(list: Iterable<Proc>): Promise<void>;
+  /** Arbeitsordner eines einzelnen Prozesses, wo describe() ihn nicht mitliefert: Unter Windows steht er nur im Speicher des anderen Programms, darum nur gezielt fragen. '' = nicht lesbar */
+  folder?(pid: number): string;
   /** Arbeitsspeicher je Claude-Prozess in MB */
   claudeMemory(): Promise<Map<number, number>>;
   /**

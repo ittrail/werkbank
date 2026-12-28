@@ -107,6 +107,7 @@
   "keyReopenTab": "zuletzt geschlossenen Tab wieder öffnen",
   "keySplitTab": "aktuellen Tab daneben stellen",
   "keySidebar": "Projektliste ein- oder ausblenden",
+  "keyView": "zwischen Terminal und Verlauf einer Sitzung wechseln",
   "keysWork": "Arbeiten",
   "keyNewAgent": "neuer Agent im aktuellen Projekt",
   "keyFind": "im Terminal, im Verlauf oder auf der Seite suchen",

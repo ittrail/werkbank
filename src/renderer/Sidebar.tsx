@@ -14,9 +14,9 @@ import { drag, type Item } from './drag';
 import { rightsOf } from './rights';
 
 /** label als Getter: Der Text entsteht erst beim Zeichnen, in der Sprache, die dann gilt. */
-const section = (id: Section, add?: Key) => ({ id, add, get label(): string { return t(`common.${id}`); } });
+const section = (id: Section, add?: Key) => ({ id, add, get label(): string { return t(id === 'files' ? 'files.title' : `common.${id}`); } });
 export const SECTIONS = [
-  section('agents', 'sidebar.addAgent'), section('assets', 'sidebar.addAsset'), section('apps'), section('sitebin', 'sidebar.addSite'),
+  section('agents', 'sidebar.addAgent'), section('assets', 'sidebar.addAsset'), section('files'), section('apps'), section('sitebin', 'sidebar.addSite'),
   section('links', 'sidebar.addLink'), section('contacts', 'sidebar.addContact'), section('meetings', 'sidebar.addMeeting'), section('plans', 'plan.addIn'),
 ];
 
@@ -26,7 +26,7 @@ export interface ProjectData { p: Project; sessions: Session[]; count: Record<Se
 export function useProjects(s: State): Map<string, ProjectData> {
   return useMemo(() => {
     const m = new Map<string, ProjectData>();
-    for (const p of s.projects) m.set(p.id, { p, sessions: [], count: { agents: 0, assets: 0, apps: 0, sitebin: 0, links: 0, contacts: 0, meetings: 0, plans: 0 } });
+    for (const p of s.projects) m.set(p.id, { p, sessions: [], count: { agents: 0, assets: 0, files: 0, apps: 0, sitebin: 0, links: 0, contacts: 0, meetings: 0, plans: 0 } });
     for (const x of s.sessions) { const d = m.get(x.projectId); if (d) { d.sessions.push(x); d.count.agents++; } }
     const add = (list: { projectId: string }[], k: Section) => { for (const x of list) { const d = m.get(x.projectId); if (d) d.count[k]++; } };
     add(s.assets, 'assets'); add(s.apps, 'apps'); add(s.sitebin, 'sitebin'); add(s.links, 'links'); add(s.contacts, 'contacts'); add(s.meetings, 'meetings'); add(s.plans, 'plans');
@@ -137,7 +137,7 @@ function SectionNode({ d, id, label, add }: { d: ProjectData; id: Section; label
   const adds = id === 'plans' ? r.plan : id !== 'meetings' ? r.work : r.may && (canRecord() || !r.far);
   const isEmpty = !n && !scripts.length;
   return (
-    <li className={`section ${isEmpty ? 'is-empty' : ''}`}>
+    <li className={`section ${isEmpty && id !== 'files' ? 'is-empty' : ''}`}>
       <div className={`row sec ${ui.active.projectId === pid && ui.active.section === id && !ui.active.sessionId ? 'current' : ''}`}>
         <button className="twist" aria-label={t(isOpen ? 'sidebar.collapse' : 'sidebar.expand', { name: label })} aria-expanded={isOpen} disabled={isEmpty} onClick={() => toggleOpen(key, isOpen)}><Icon n={isOpen && !isEmpty ? 'down' : 'chevron'} size={12} /></button>
         <button className="main" data-row onClick={() => openProject(pid, id)}><Icon n={id} /><span className="name">{label}</span>{n > 0 && <span className="num">{n}</span>}</button>
@@ -184,7 +184,7 @@ function Items({ d, id }: { d: ProjectData; id: Section }) {
   if (id === 'contacts') return <>{mine(s.contacts).map((c) => row(c.id, <Icon n="contacts" />, c.name, <span className="by">{c.role || c.company}</span>, () => openProject(pid, 'contacts'), undefined, undefined, undefined, { kind: 'contact', id: c.id }))}</>;
   return <>{mine(s.meetings).slice(0, 6).map((m) => row(m.id, <Icon n={m.audio.length ? 'sound' : m.videos.length ? 'video' : 'camera'} />, m.name, <Age at={m.at} />, () => openMeeting(m.id), (e) => showMenu(e, clean([{ label: t('menus.openBeside'), run: () => openMeeting(m.id, { side: true }) }, r.work && { label: t('menus.giveToAgent'), run: () => void giveMeeting(m.id, m.name, pid) }, !r.far && { label: t('menus.openFolder'), run: () => api.revealMeeting(m.id) }])), undefined, undefined, { kind: 'meeting', id: m.id }))}{rest(d.count.meetings, 6)}</>;
 }
-export const KIND_ICON: Record<string, string> = { image: 'assets', video: 'video', audio: 'sound', html: 'sitebin' };
+export const KIND_ICON: Record<string, string> = { image: 'assets', video: 'video', audio: 'sound', html: 'sitebin', model: 'cube' };
 
 function SessionRow({ x }: { x: Session }) {
   const { ui } = useStore();

@@ -4,13 +4,16 @@ import { DockviewReact, type DockviewReadyEvent, type IDockviewHeaderActionsProp
 import 'dockview-react/dist/styles/dockview.css';
 import '@xterm/xterm/css/xterm.css';
 import './styles.css';
+import './modell.css';
+import './gespraech.css';
 import { getLang, num, t } from '../shared/i18n';
 import { keysOf, setSystem, shortcutFor } from '../shared/tasten';
 import { T } from './T';
 import { api, isBusy, isDemo, needsYou, sessionById, setState, setUi, showDialog, showMenu, state, toast, ui, useStore } from './store';
 import { Button, IconButton, Kbd, Menu, StatusIcon, Toasts, Token } from './bits';
 import { Icon } from './icons';
-import { closePanel, dock, focusPane, nameTabs, openHome, openMeeting, openProject, openRecorder, openRemote, openSession, openShell, openUsage, openUrl, nameShell, reopen, reportViewing, setDock } from './dock-api';
+import { closePanel, dock, focusPane, nameTabs, openAsset, openFile, openHome, openMeeting, openProject, openRecorder, openRemote, openSession, openShell, openUsage, openUrl, nameShell, reopen, reportViewing, setDock, switchView } from './dock-api';
+import { moved } from './senden';
 import { wireDrop } from './drag';
 import { setFontSize, startTerminals, stillThere, termOf } from './terminals';
 import { Sidebar } from './Sidebar';
@@ -18,6 +21,7 @@ import { Palette } from './Palette';
 import { Dialogs } from './Dialogs';
 import { SessionPane, ShellPane } from './SessionPane';
 import { BrowserPane } from './BrowserPane';
+import { FilePane } from './FilesPane';
 import { ProjectPane } from './ProjectPane';
 import { AssetPane, MeetingPane, RecorderPane } from './MediaPanes';
 import { HomePane } from './HomePane';
@@ -26,7 +30,7 @@ import { UsageLine, UsagePane } from './UsagePane';
 import { peerOf } from '../shared/peer';
 import { sessionMenu } from './menus';
 import { clock, gb, withKeys } from './format';
-import { isMac, mod } from './system';
+import { isMac, mod, setRecording } from './system';
 import { showRecorded } from './recorded';
 
 /** Ein Fehler in einem Bereich soll nur diesen Bereich treffen. Die Terminals laufen im Hauptprozess ohnehin weiter. */
@@ -41,8 +45,8 @@ function Broken({ error, again }: { error: string; again: () => void }) {
   return <div className="pane"><div className="empty" role="alert"><h3>{t('common.broken')}</h3><p>{t('common.brokenText', { error })}</p><Button onClick={again}>{t('common.brokenRetry')}</Button></div></div>;
 }
 const guard = (C: ComponentType<any>) => (props: object) => <Guard><C {...props} /></Guard>;
-const components = Object.fromEntries(Object.entries({ home: HomePane, session: SessionPane, shell: ShellPane, browser: BrowserPane, project: ProjectPane, asset: AssetPane, meeting: MeetingPane, recorder: RecorderPane, remote: RemotePane, usage: UsagePane }).map(([k, C]) => [k, guard(C)]));
-const TAB_ICON: Record<string, string> = { home: 'board', shell: 'terminal', browser: 'sitebin', project: 'folder', asset: 'assets', meeting: 'sound', recorder: 'meetings', remote: 'connect', usage: 'chart' };
+const components = Object.fromEntries(Object.entries({ home: HomePane, session: SessionPane, shell: ShellPane, browser: BrowserPane, project: ProjectPane, file: FilePane, asset: AssetPane, meeting: MeetingPane, recorder: RecorderPane, remote: RemotePane, usage: UsagePane }).map(([k, C]) => [k, guard(C)]));
+const TAB_ICON: Record<string, string> = { home: 'board', shell: 'terminal', browser: 'sitebin', project: 'folder', file: 'doc', asset: 'assets', meeting: 'sound', recorder: 'meetings', remote: 'connect', usage: 'chart' };
 
 function Tab({ api: panel, params, containerApi }: IDockviewPanelHeaderProps<{ sessionId?: string; projectId?: string }>) {
   const { state: s } = useStore();
@@ -131,7 +135,14 @@ function App() {
       const save = () => { reportViewing(); clearTimeout(saveTimer.current); saveTimer.current = setTimeout(() => { saveTimer.current = undefined; api.saveLayout(e.api.toJSON()); }, 800); };
       // Wer gleich nach dem Umbauen schließt, soll ihn beim nächsten Start wiederfinden: Das Hauptprogramm holt sich vor dem Ende, was noch wartet
       (window as any).__layout = () => { if (saveTimer.current === undefined) return null; clearTimeout(saveTimer.current); saveTimer.current = undefined; return e.api.toJSON(); };
-      e.api.onDidLayoutChange(save); e.api.onDidActivePanelChange(() => { save(); focusPane(); });
+      // Öffnet ein Klick etwas daneben, ist jener Bereich vorne, die Tastatur aber noch hier. Dann merkt dockview nicht, wenn man hier weitermacht, und die Kürzel gälten drüben.
+      let stay = false;
+      const here = (x: Event) => {
+        const p = e.api.panels.find((p) => p !== e.api.activePanel && p.view.content.element.contains(x.target as Node));
+        if (p?.view.content.element.contains(document.activeElement)) { stay = true; p.api.setActive(); stay = false; }
+      };
+      document.addEventListener('pointerdown', here, true); document.addEventListener('focusin', here);
+      e.api.onDidLayoutChange(save); e.api.onDidActivePanelChange(() => { save(); if (!stay) focusPane(); });
       reportViewing();
       (window as any).__dock = e.api;
     });
@@ -164,7 +175,7 @@ function switchPane(): void {
   const side = document.querySelector<HTMLElement>('.sidebar');
   if (side && !side.contains(document.activeElement)) { (side.querySelector<HTMLElement>('.row.current [data-row]') ?? side.querySelector<HTMLElement>('[data-row]'))?.focus(); return; }
   const p = dock?.activePanel, x = p?.params as { ptyId?: string; sessionId?: string } | undefined, t = termOf(x?.ptyId ?? (x?.sessionId ? sessionById(x.sessionId)?.ptyId : '') ?? '');
-  if (t) t.term.focus(); else (document.querySelector<HTMLElement>('.dv-render-overlay:not([style*="hidden"]) .pane :is(textarea, [tabindex="0"], button)') ?? document.getElementById('arbeit'))?.focus();
+  if (t?.el.isConnected) t.term.focus(); else (document.querySelector<HTMLElement>('.dv-render-overlay:not([style*="hidden"]) .pane :is(textarea, [tabindex="0"], button)') ?? document.getElementById('arbeit'))?.focus();
 }
 /** Sucht dort, wo man gerade ist: im Tab, in der Liste oder über alle Sitzungen. */
 function findHere(): void {
@@ -189,6 +200,7 @@ function shortcut(name: string): void {
   else if (!dock) return;
   else if (name === 'closeTab') { if (dock.activePanel) closePanel(dock.activePanel); }
   else if (name === 'split') { const p = dock.activePanel; if (p && p.group.panels.length > 1) p.api.moveTo({ group: p.group, position: 'right' }); }
+  else if (name === 'view') switchView();
   else if (name === 'reopen') reopen();
   else if (name.startsWith('tab')) { const l = dock.activeGroup?.panels ?? [], n = Number(name.slice(3)); (n === 9 ? l.at(-1) : l[n - 1])?.api.setActive(); }
   else if (name === 'nextTab') dock.moveToNext({ includePanel: true });
@@ -197,7 +209,7 @@ function shortcut(name: string): void {
 
 async function boot(): Promise<void> {
   // Vor dem ersten Text: Tasten, Wörter, Schriften und Titelleiste hängen davon ab
-  setSystem(api.system()); document.documentElement.dataset.system = api.system();
+  setSystem(api.system()); setRecording(api.recording()); document.documentElement.dataset.system = api.system();
   api.onPatch((p) => { if (state) setState(p); });
   setState(await api.state());
   await startTerminals();
@@ -225,12 +237,13 @@ async function boot(): Promise<void> {
   api.onTermInfo((t) => {
     if (t.kind === 'shell' && !known.has(t.id)) nameShell(t.id, t.name);
     const old = known.get(t.id); known.set(t.id, t.sessionId);
+    if (t.kind === 'claude' && old && old !== t.sessionId) moved(old, t.sessionId);
     if (t.kind === 'claude' && old && old !== t.sessionId) dock?.panels.find((p) => (p.params as any)?.sessionId === old)?.api.updateParameters({ sessionId: t.sessionId, projectId: t.projectId, ptyId: t.id });
   });
   // In der Vorschau gibt es keinen Hauptprozess, der die Tasten vor der Seite sieht
   if (isDemo) addEventListener('keydown', (e) => { const name = e.defaultPrevented ? '' : shortcutFor({ key: e.key, code: e.code, control: e.ctrlKey, shift: e.shiftKey, alt: e.altKey, meta: e.metaKey }); if (name) { e.preventDefault(); shortcut(name); } });
   (window as any).__werkbank = { termSize: (id: string) => { const t = termOf(id); return t && { cols: t.term.cols, rows: t.term.rows, sizedBy: t.sizedBy }; },
-    termText: (id: string) => { const b = termOf(id)?.term.buffer.active; return b ? Array.from({ length: termOf(id)!.term.rows }, (_, i) => b.getLine(b.baseY + i)?.translateToString(true) ?? '') : []; }, openSession, openProject, openShell, openRecorder, openMeeting, openHome, openRemote, openUsage, openUrl, showDialog, setUi, sessionById, state: () => state, dock: () => dock };
+    termText: (id: string, all = false) => { const b = termOf(id)?.term.buffer.active, from = all ? 0 : b?.baseY ?? 0; return b ? Array.from({ length: all ? b.length : termOf(id)!.term.rows }, (_, i) => b.getLine(from + i)?.translateToString(true) ?? '') : []; }, openSession, openProject, openShell, openRecorder, openMeeting, openHome, openRemote, openUsage, openUrl, openAsset, openFile, showDialog, setUi, sessionById, state: () => state, dock: () => dock };
   createRoot(document.getElementById('root')!).render(<App />);
 }
 void boot();

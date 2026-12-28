@@ -29,9 +29,11 @@ In `src/remote` steht das Neue in `share.ts` (wer was sehen darf), `parting.ts` 
 |---|---|---|
 | `src/kern/kern.ts` | `createKern(u: Umgebung): Kern` – Zustand, `push`, Sitzungen, Parken, Regelmäßiges, Handler, `HostApi`, Hub | `main.ts` |
 | `src/kern/{model,pty,store,meetings,history,indexer,files}.ts` | wie bisher, ohne Electron | `src/main` |
+| `src/kern/nachsehen.ts` | sucht im Thread des Indexers Dateien, die eine Antwort nur beim Namen nennt; der Kern sagt ihm, welche Ordner zum Projekt gehören (`where`, `dirs`) | neu |
 | `src/kern/{zaehler,limits,verbrauch}.ts` | Tokens zählen (eigener Thread), Limits aus der Statuszeile, Fragen danach beantworten; siehe `VERBRAUCH.md` | neu |
 | `src/kern/{antworten,suche}.ts` | in Claudes Antworten suchen: der Thread mit dem Index und wer ihn fragt; siehe `SUCHE.md`. Der Thread steckt im Bündel von `zaehler.ts` | neu |
 | `src/kern/{planer,limitstopp}.ts` | Zeitpläne und Weitermachen nach dem Limit; woran ein Halt am Limit zu erkennen ist; siehe `ZEITPLAN.md` | neu |
+| `src/kern/agenten.ts` | Subagents zu einem Verlauf: wer, welcher Zustand, wie viele Schritte (unten) | neu |
 | `src/kern/terminal-host.ts` | ein Terminal je Prozess; spricht über `process.parentPort` (Electron) oder `process.send` (Node) | `src/main` |
 | `src/kern/node-host.ts` | startet diesen Prozess unter Node, für Programme ohne Electron | neu |
 | `src/kern/system/index.ts` | `system(): System` wählt nach `process.platform` | – |
@@ -75,7 +77,8 @@ Die Dateien sind der Vertrag, hier steht die Übersicht.
 | `start(shown?)` | Sprache, Sitzungen, erster Stand; dann `shown` (dort geht das Fenster auf), Zeitgeber, Verbindungen |
 | `local()`, `mixed()` | eigener Stand; eigener Stand samt Gegenstellen |
 | `call(method, args)`, `methods` | die Api ohne alles, was ein Fenster braucht (Dialoge, Zwischenablage, Explorer, Recorder). `methods` sagt, was es gibt |
-| `file(kind, id, rel?)` | eigene Datei zu einer wb-Adresse |
+| `file(kind, id, rel?)` | eigene Datei zu einer wb-Adresse. `kind` ist `asset`, `thumb`, `meeting` oder `file`: `id` ist dann das Projekt, `rel` der volle Pfad |
+| `projectFile(projectId, path)` | voller Pfad, wenn er im Ordner dieses eigenen Projekts liegt, sonst `''`. Damit öffnet das Programm Dateien (`openFile`) |
 | `addImage`, `linkMeeting`, `recordTo` | das Ende von Wegen, die in einem Dialog oder in der Zwischenablage beginnen |
 | `hub`, `store`, `model`, `ptys`, `refresh(part)` | direkter Zugriff |
 | `attend()` | Der Mensch schaut wieder ins Fenster: Offenes gilt als gesehen |
@@ -126,6 +129,17 @@ Derselbe Code läuft in Electron (die App, 45.8.2 mit Node 24.24) und in Node (d
 
 **Ende eines Terminals unter Windows:** Beim geordneten Ende schließt `terminal-host.ts` die Konsole und beendet nach vier Sekunden hart, was dann noch läuft. Wird der Kern dagegen abgeschossen, stirbt der Terminalprozess im selben Augenblick mit.
 Damit schließt sich die Konsole, und eine Shell, die schon antwortet, endet mit ihr. Eine, die in diesem Augenblick erst startet, bekommt das oft nicht mit und bleibt samt Konsole übrig, unsichtbar und untätig.
+
+## Verlauf und Subagents
+
+`history` liest einen Verlauf rückwärts in Blöcken und hört nach sechs Nachrichten oder etwa 24 MB auf. Hört es der Menge wegen auf, dann gleich nach einer Antwort: Schritte und Subagents stehen immer bei der Antwort, zu der sie gehören.
+
+- **Wo sie liegen:** `<Sitzung>/subagents/agent-<id>.jsonl` mit `.meta.json`, auch die von Subagents gestarteten. Die eines Workflows liegen in `workflows/wf_<id>/`; wer dort in welcher Reihenfolge startete, sagt `journal.jsonl`.
+- **Zustand:** Erst zählt, was im Verlauf steht (Ergebnis oder Meldung), dann `finished` aus der `meta.json`. Sonst läuft einer nur, wenn der Prozess der Sitzung lebt und er seit dessen Start etwas getan hat. Ältere Fassungen von Claude vermerken das Ende nirgends: Dort zählt eine abgeschlossene Antwort in der letzten Zeile.
+  Tat einer nach seiner Meldung noch etwas, bekam er einen neuen Auftrag.
+- **Kosten:** Einzelne Verläufe haben Hunderte MB. Gelesen werden nur die ersten und letzten 128 KB. Die Schritte zählt ein Lauf, der sich je Datei merkt, wie weit er war: höchstens 60 ms während des Aufrufs, den Rest danach und nur, solange niemand einen Verlauf liest. Bis dahin gilt die Zahl aus der Meldung.
+- **Fork:** Sein Verlauf beginnt mit einer Kopie des Gesprächs, aus dem er kam. Für Schritte und `agentHistory` zählt erst, was nach seinem Auftrag steht.
+- **Assets einer Antwort:** was sie mit vollem Pfad nennt, dann was sie nur beim Namen nennt (`findNames` und `readings`, wie im Indexer), dann was seit der vorigen geschrieben wurde. Nur beim Namen genannt, zählen Assets dieser Sitzung und solche, deren letzte Nennung nicht vor der Antwort liegt; bleiben mehrere, keines. Es müssen Assets sein, die der Stand schon kennt: Eine eben geschriebene Datei steht darum erst nach der nächsten Runde des Indexers da.
 
 ## Pfade auf drei Systemen
 - Die Schreibweise sagt, woher ein Pfad stammt: `C:\…` und `\\server\…` sind Windows, `/…` ist Linux oder macOS. Entschieden wird am Pfad, nicht an `process.platform`: Ein Windows-PC zeigt Projekte eines Linux-Rechners und umgekehrt.

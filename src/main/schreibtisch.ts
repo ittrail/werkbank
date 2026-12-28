@@ -52,7 +52,7 @@ export function menuTemplate(run: (name: Shortcut) => void, close: () => void): 
       role('main.menuUndo', 'undo'), role('main.menuRedo', 'redo'), line, role('main.menuCut', 'cut'), role('main.menuCopy', 'copy'), role('main.menuPaste', 'paste'), role('main.menuSelectAll', 'selectAll'), line, item('main.menuFind', 'find'),
     ] },
     { label: t('main.menuView'), submenu: [
-      item('main.menuHome', 'home'), item('main.menuJump', 'jump'), item('main.menuNext', 'next'), line, item('main.menuSidebar', 'sidebar'), item('main.menuPane', 'pane'), item('main.menuSplit', 'split'), line,
+      item('main.menuHome', 'home'), item('main.menuJump', 'jump'), item('main.menuNext', 'next'), line, item('main.menuSidebar', 'sidebar'), item('main.menuPane', 'pane'), item('main.menuSplit', 'split'), item('main.menuSwitch', 'view'), line,
       item('main.menuBigger', 'bigger'), item('main.menuSmaller', 'smaller'), item('main.menuNormal', 'normal'), line, role('main.menuFullscreen', 'togglefullscreen'),
     ] },
     { label: t('main.menuWindow'), role: 'window', submenu: [role('main.menuMinimize', 'minimize'), role('main.menuZoom', 'zoom'), line, item('main.menuNextTab', 'nextTab'), item('main.menuPrevTab', 'prevTab'), line, role('main.menuFront', 'front')] },

@@ -19,6 +19,11 @@
   "micBack": "Deine Stimme wird jetzt mit „{name}“ aufgenommen.",
   "systemLost": "Der Ton der Gegenseite lässt sich gerade nicht aufnehmen. Werkbank versucht es weiter.",
   "systemBack": "Der Ton der Gegenseite wird aufgenommen.",
+  "screenFailed": {
+    "win32": "Der Bildschirm lässt sich gerade nicht aufnehmen. Werkbank versucht es weiter. {why}",
+    "darwin": "Der Bildschirm lässt sich nicht aufnehmen. Ob Werkbank das darf, steht in den Systemeinstellungen unter „Datenschutz & Sicherheit“, „Bildschirmaufnahme“. {why}",
+    "linux": "Der Bildschirm lässt sich gerade nicht aufnehmen. Werkbank versucht es weiter. {why}"
+  },
   "echoOff": "Das Echo der Gegenseite lässt sich mit diesem Mikrofon nicht entfernen. Die Aufnahme läuft trotzdem.",
   "saveFailed": "Die Angaben zur Aufnahme lassen sich nicht speichern: {why}",
   "videoDied": "Die Videoaufnahme von Bereich {area} ist ausgefallen. Entferne ihn und wähle ihn neu aus.",

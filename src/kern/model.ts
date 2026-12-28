@@ -5,9 +5,10 @@ import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 import type { Asset, Link, Live, LiveStatus, Project, Session, SitebinSite } from '../shared/types';
-import type { Finds, FromIndexer, Meta } from './indexer';
+import type { Finds, FromIndexer, Meta, ToIndexer } from './indexer';
 import { STARTING, type Asking } from './fragen';
 import type { PtyManager, Term } from './pty';
+import { isResult } from './nachsehen';
 import type { Store } from './store';
 import { assignHues, basename, findProject, hash, HUES, inside, isTempDir, markFor, norm, prettyName, projectRootFor } from '../shared/projects';
 import { iconFor, isGenericName } from '../shared/title';
@@ -24,6 +25,8 @@ export interface PastedRef { file: string; off: number; len: number; idx: number
 export class Model {
   metas = new Map<string, Meta>();
   finds = new Map<string, Finds>();
+  /** Was Subagents geschrieben haben: Sitzung → Datei → wann zuletzt. Kommt vom Zähler, der ihre Verläufe ohnehin liest */
+  written = new Map<string, Record<string, number>>();
   live = new Map<string, LiveFile>();
   prompts = new Map<string, Prompt[]>();
   mem = new Map<number, number>();
@@ -124,6 +127,7 @@ export class Model {
   private onIndexer(m: FromIndexer): void {
     if (m.type === 'metas') { for (const x of m.metas) this.metas.set(x.id, x); this.changed('sessions'); this.onMetas?.(m.metas); }
     else if (m.type === 'finds') { this.finds.set(m.id, m.finds); this.changed('finds'); }
+    else if (m.type === 'where') this.worker?.postMessage({ type: 'dirs', id: m.id, dirs: this.dirsOf(m.id) } satisfies ToIndexer);
     else if (m.type === 'progress') { this.known = true; this.indexing = m.done; this.changed('progress'); }
     else if (m.type === 'secret') {
       const s = (this.store.db.sites['edit:' + m.editId] ??= {});
@@ -287,6 +291,14 @@ export class Model {
     return findProject(cwd, withDirs) ?? norm(projectRootFor(cwd, this.store.settings.roots));
   }
 
+  /** Alle Ordner des Projekts, zu dem diese Sitzung gehört */
+  private dirsOf(sessionId: string): string[] {
+    const cwd = this.metas.get(sessionId)?.cwd;
+    if (!cwd) return [];
+    const id = this.projectOf(cwd, sessionId), p = this.projectsCache.find((x) => x.id === id);
+    return p ? [p.root, ...p.dirs] : [projectRootFor(cwd, this.store.settings.roots)];
+  }
+
   /* ------------------------------------------------------------ Sitzungen */
 
   build(): { projects: Project[]; sessions: Session[] } {
@@ -345,10 +357,12 @@ export class Model {
     const c = this.exists.get(file);
     if (c && Date.now() - c.at < (c.ok ? 300_000 : 60_000)) return c;
     let r = { ok: false, size: 0, at: Date.now() };
-    try { const s = fs.statSync(file); r = { ok: s.isFile(), size: s.size, at: Date.now() }; } catch { /* weg */ }
+    try { const s = fs.statSync(file); r = { ok: s.isFile() && isResult(file), size: s.size, at: Date.now() }; } catch { /* weg */ }
     this.exists.set(file, r);
     return r;
   }
+
+  addWritten(files: Record<string, Record<string, number>>): void { for (const id in files) this.written.set(id, files[id]); this.changed('finds'); }
 
   buildFinds(): { assets: Asset[]; links: Link[]; sitebin: SitebinSite[] } {
     const { db } = this.store;
@@ -360,8 +374,9 @@ export class Model {
       if (!m || db.hiddenSessions[id]) continue;
       const projectId = this.projectOf(m.cwd, id);
       const roots = this.projectsCache.find((p) => p.id === projectId);
-      for (const [file, x] of Object.entries(f.files)) {
-        // Nur erwähnte Dateien zählen, wenn sie im Projekt liegen; selbst geschriebene immer
+      const agents = Object.entries(this.written.get(id) ?? {}).map(([file, at]) => [file, { at, wrote: false }] as const);
+      for (const [file, x] of [...Object.entries(f.files), ...agents]) {
+        // Nur Erwähntes und was Subagents schreiben, zählt, wenn es im Projekt liegt; selbst Geschriebenes immer
         if (!x.wrote && !(roots && [roots.root, ...roots.dirs].some((d) => inside(file, d)))) continue;
         const key = 'f' + hash(projectId + norm(file)).toString(36) + hash(norm(file) + '#').toString(36);
         const old = assets.get(key);
